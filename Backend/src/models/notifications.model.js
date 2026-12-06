@@ -7,14 +7,20 @@ const notificationSchema = new mongoose.Schema(
             ref: "User",
             required: true
         },
-        appointment: {
+        booking: {
             type: mongoose.Schema.Types.ObjectId,
-            ref: "Appointment",
-            required: true
+            ref: "Booking"
         },
         type: {
             type: String,
-            enum: ["appointment_requested", "appointment_approved", "appointment_declined", "appointment_completed"],
+            enum: [
+                "booking_created",
+                "booking_status_changed",
+                "provider_verified",
+                "provider_rejected",
+                "payment_completed",
+                "wallet_topup"
+            ],
             required: true
         },
         title: {
@@ -32,13 +38,21 @@ const notificationSchema = new mongoose.Schema(
         readAt: {
             type: Date,
             default: null
+        },
+        isRead: {
+            type: Boolean,
+            default: false
         }
     },
     { timestamps: true }
 );
 
+notificationSchema.pre("init", function (document) {
+    if (document.isRead === undefined) document.isRead = Boolean(document.readAt);
+});
 notificationSchema.index({ recipient: 1, createdAt: -1 });
 notificationSchema.index({ recipient: 1, readAt: 1 });
+notificationSchema.index({ recipient: 1, isRead: 1 });
 
 const notificationModel = mongoose.model("Notification", notificationSchema);
 export default notificationModel;

@@ -3,7 +3,7 @@ import jwt from "jsonwebtoken";
 import connectDB from "../db/db.js";
 import userModel from "../models/users.model.js";
 
-const publicUserFields = "_id name email role specialization experience profileImage isActive createdAt";
+const publicUserFields = "_id name email role phone address profileImage providerProfile isActive createdAt";
 
 function createToken(user) {
     return jwt.sign(
@@ -25,9 +25,14 @@ function setAuthCookie(res, token) {
 }
 
 export async function registerUser(req, res) {
-    const { name, email, password, role } = req.body || {};
-    if (role !== undefined && role !== "patient") {
-        return res.status(400).json({ message: "Public registration is only available for patients" });
+    const { name, email, password, role, phone, address, inviteCode } = req.body || {};
+    const requestedRole = role || "customer";
+    const allowedRoles = ["customer", "provider", "admin"];
+    if (!allowedRoles.includes(requestedRole)) {
+        return res.status(400).json({ message: "Role must be customer, provider, or admin" });
+    }
+    if (requestedRole === "admin" && (!process.env.ADMIN_INVITE_CODE || inviteCode !== process.env.ADMIN_INVITE_CODE)) {
+        return res.status(403).json({ message: "A valid admin invite code is required" });
     }
     if (typeof name !== "string" || !name.trim()) {
         return res.status(400).json({ message: "Name is required" });
@@ -45,13 +50,16 @@ export async function registerUser(req, res) {
         name: name.trim(),
         email: email.trim().toLowerCase(),
         password: hashedPassword,
-        role: "patient"
+        role: requestedRole,
+        phone: typeof phone === "string" ? phone.trim() : undefined,
+        address: typeof address === "string" ? address.trim() : undefined,
+        providerProfile: requestedRole === "provider" ? { verificationStatus: "pending" } : undefined
     });
     const token = createToken(user);
     setAuthCookie(res, token);
 
     return res.status(201).json({
-        message: "Patient registered successfully",
+        message: `${requestedRole} registered successfully`,
         token,
         user: await userModel.findById(user.id).select(publicUserFields)
     });

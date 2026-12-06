@@ -1,0 +1,237 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "DM Sans", sans-serif;
+  --font-display: "Manrope", sans-serif;
+  --color-brand: #0F766E;
+  --color-brand-hover: #0D9488;
+  --color-brand-dark: #134E4A;
+  --color-brand-soft: #F0FDFA;
+  --color-accent: #F59E0B;
+  --color-accent-deep: #B45309;
+  --color-accent-soft: #FEF3C7;
+}
+
+:root {
+  color-scheme: light;
+  --site-header-height: 4rem;
+}
+
+@media (min-width: 1024px) {
+  :root {
+    --site-header-height: 4.5rem;
+  }
+}
+
+html,
+body,
+#root {
+  width: 100%;
+  min-width: 0;
+}
+
+html,
+body {
+  overflow-x: clip;
+}
+
+img,
+video,
+canvas {
+  display: block;
+  max-width: 100%;
+}
+
+button {
+  min-height: 44px;
+}
+
+button[class~="size-7"],
+button[class~="size-8"],
+button[class~="size-9"] {
+  width: 44px;
+}
+
+input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+select,
+textarea {
+  min-height: 44px;
+}
+
+.scrollbar-hint {
+  scrollbar-color: #9aab9a #eef1ea;
+  scrollbar-width: thin;
+}
+
+.scrollbar-hint::-webkit-scrollbar {
+  height: 6px;
+}
+
+.scrollbar-hint::-webkit-scrollbar-track {
+  background: #eef1ea;
+}
+
+.scrollbar-hint::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: #9aab9a;
+}
+
+:where(a, button, input, select, textarea, [tabindex]):focus-visible {
+  outline: 3px solid #0f766e;
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --color-brand-soft: #17332f;
+  --color-accent-soft: #3a2c15;
+}
+
+html[data-theme="dark"] body,
+html[data-theme="dark"] #root {
+  background-color: #101917;
+  color: #d8e2dd;
+}
+
+html[data-theme="dark"] [class*="bg-white"] {
+  background-color: #192421;
+}
+
+html[data-theme="dark"] [class*="bg-brand-soft"] {
+  background-color: #17332f;
+}
+
+html[data-theme="dark"] [class~="bg-brand-dark"] {
+  background-color: #0c2622;
+}
+
+html[data-theme="dark"] [class*="bg-accent-soft"] {
+  background-color: #3a2c15;
+}
+
+html[data-theme="dark"] [class*="bg-accent-deep"] {
+  background-color: #8a4b08;
+}
+
+html[data-theme="dark"] [class*="bg-[#fbfaf6]"],
+html[data-theme="dark"] [class*="bg-[#f3f4ee]"],
+html[data-theme="dark"] [class*="bg-[#f3f4ef]"],
+html[data-theme="dark"] [class*="bg-[#fafbf8]"],
+html[data-theme="dark"] [class*="bg-[#f9fbf6]"],
+html[data-theme="dark"] [class*="bg-[#f4f8f2]"],
+html[data-theme="dark"] [class*="bg-[#f8fbf6]"],
+html[data-theme="dark"] [class*="bg-[#f7faf4]"],
+html[data-theme="dark"] [class*="bg-[#f0f2ec]"],
+html[data-theme="dark"] [class*="bg-[#fffdf5]"],
+html[data-theme="dark"] [class*="bg-[#f7f5eb]"] {
+  background-color: #192421;
+}
+
+html[data-theme="dark"] [class*="bg-[#fbf5e4]"] {
+  background-color: #3a321d;
+}
+
+html[data-theme="dark"] [class*="bg-[#edf6e9]"],
+html[data-theme="dark"] [class*="bg-[#eaf4ef]"] {
+  background-color: #1d3628;
+}
+
+html[data-theme="dark"] [class*="bg-[#fbf2e7]"] {
+  background-color: #3b2e20;
+}
+
+html[data-theme="dark"] [class*="bg-[#eef4f8]"] {
+  background-color: #21323c;
+}
+
+html[data-theme="dark"] [class*="bg-[#fbefeb]"] {
+  background-color: #3b2825;
+}
+
+html[data-theme="dark"] [class*="bg-[#e9eef1]"] {
+  background-color: #25343b;
+}
+
+html[data-theme="dark"] [class*="bg-[#f5f0df]"] {
+  background-color: #39331f;
+}
+
+html[data-theme="dark"] [class*="bg-[#f4e9ec]"] {
+  background-color: #382930;
+}
+
+html[data-theme="dark"] [class*="bg-[#f7e9df]"] {
+  background-color: #392e25;
+}
+
+html[data-theme="dark"] [class*="text-[#"],
+html[data-theme="dark"] [class*="text-brand"] {
+  color: #cbd8d2;
+}
+
+html[data-theme="dark"] [class*="border-[#"] {
+  border-color: #34443e;
+}
+
+html[data-theme="dark"] input,
+html[data-theme="dark"] textarea,
+html[data-theme="dark"] select {
+  color: #e5eee9;
+}
+
+html[data-theme="dark"] input::placeholder,
+html[data-theme="dark"] textarea::placeholder {
+  color: #91a29a;
+}
+
+@media print {
+  @page {
+    size: A4;
+    margin: 16mm;
+  }
+
+  header,
+  .receipt-no-print {
+    display: none !important;
+  }
+
+  html,
+  body,
+  #root {
+    min-height: 0 !important;
+    background: white !important;
+  }
+
+  .receipt-page {
+    min-height: 0 !important;
+    padding: 0 !important;
+    background: white !important;
+  }
+
+  .receipt-card {
+    max-width: 100% !important;
+    border: 0 !important;
+    box-shadow: none !important;
+  }
+
+  html[data-theme="dark"] .receipt-card {
+    background: #fffdf5 !important;
+    color: #263a2e !important;
+  }
+
+  html[data-theme="dark"] .receipt-card [class*="text-[#"],
+  html[data-theme="dark"] .receipt-card [class*="text-brand"] {
+    color: #263a2e !important;
+  }
+}

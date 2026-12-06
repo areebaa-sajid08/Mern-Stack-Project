@@ -1,51 +1,55 @@
-# Clinic Appointment API
+# Sahulat Services Platform API
 
-Express and MongoDB API for patient registration, doctor appointments, and clinic administration.
+Express and MongoDB backend for the Sahulat services marketplace. The API is versioned under `/api/v1`; legacy clinic endpoints and appointment code have been removed. Existing MongoDB collections are not deleted automatically.
 
 ## Setup
 
 1. Install Node.js 20 or later and MongoDB.
 2. From this directory, run `npm install`.
-3. Copy `.env.example` to `.env` and set `MONGODB_URI`, a random `JWT_SECRET` of at least 32 characters, and the admin account values.
-4. Create the first admin with `npm run seed:admin`.
-5. Start the API with `npm start`. It listens on port 3000 by default.
+3. Copy `.env.example` to `.env` and configure `MONGODB_URI` (or `MONGO_URI`), a random `JWT_SECRET` of at least 32 characters, and the admin credentials.
+4. Create the first admin with `npm run seed:admin` and default service categories with `npm run seed`. For a disposable local dataset, use `npm run seed:demo` instead; it imports the CSV subset in `data/`, upserts sample records on reruns, and refuses to run with `NODE_ENV=production`.
+5. Set `IMAGEKIT_PRIVATE_KEY` to enable provider verification-document uploads.
+6. For existing data, run `npm run backfill:booking-fields` once to snapshot each booking's current service category and area.
+7. Start the API with `npm start`. It listens on port 3000 by default.
 
 For same-site browser deployments, send requests with credentials enabled. Cookies use `SameSite=Lax`; cross-site clients can use the returned JWT as a bearer token. The hosted frontend origin is allowlisted by default. `CORS_ORIGINS` can add other trusted origins as a comma-separated list.
 
-### Vercel deployment
+### Deployment
 
-Deploy the latest backend source to the Vercel project serving the API. In that project's Environment Variables, set `MONGODB_URI` and `JWT_SECRET`; Vercel does not read the local `.env` file. Set `CORS_ORIGINS` to include `https://final-hackathon-practice-q631.vercel.app`, then redeploy. The checked-in default also includes this frontend origin. Database connections are opened on demand as well as during server startup, so the API works in serverless deployments.
+Deploy the backend to a persistent Node.js host such as Railway or Render. The REST API and Socket.IO share one HTTP server, so do not deploy this backend as a Vercel serverless function. Configure `MONGODB_URI`, `JWT_SECRET`, `CORS_ORIGINS`, and `IMAGEKIT_PRIVATE_KEY` in the host environment. Use a transaction-capable MongoDB deployment (for example, Atlas) for wallet payments and refunds.
 
 ## API
 
-All responses are JSON. Login and registration set an HTTP-only `token` cookie and return a JWT for clients that prefer an `Authorization: Bearer <token>` header. Passwords are never returned. Valid credentials for an admin-deactivated account receive HTTP 403 with `Admin deactivated you!`; reactivating the account restores login access.
+### Sahulat API (`/api/v1`)
+
+Public registration creates a `customer` by default. Customers and providers can self-register; provider accounts start pending verification and cannot publish services or receive bookings until approved. Admin registration requires the private `ADMIN_INVITE_CODE`; provision the initial administrator using `npm run seed:admin`. Authentication accepts an HTTP-only cookie or `Authorization: Bearer <token>`.
 
 | Method | Path | Access | Purpose |
 | --- | --- | --- | --- |
-| POST | `/api/auth/register` | Public | Register a patient (`name`, `email`, `password`) |
-| POST | `/api/auth/login` | Public | Log in with `email` and `password` |
-| POST | `/api/auth/logout` | Public | Clear the login cookie |
-| GET | `/api/auth/me` | Any signed-in user | Return the current profile |
-| GET | `/api/doctors` | Public | List doctors and their availability; optional `search` and `specialization` filters |
-| GET | `/api/doctors/:id` | Public | Get a doctor's profile and availability |
-| POST | `/api/appointments` | Patient | Request an appointment (`doctorId`, `appointmentDate` as `YYYY-MM-DD`, `appointmentTime` as `HH:mm`, `reason`) |
-| GET | `/api/appointments/my` | Patient | List the signed-in patient's appointments |
-| PATCH | `/api/appointments/:id/cancel` | Patient | Cancel a pending appointment |
-| GET | `/api/appointments/doctor` | Doctor | List appointments assigned to the signed-in doctor |
-| PATCH | `/api/appointments/:id/status` | Assigned doctor | Set a pending appointment to `approved`, or `rejected` with a required `rejectionReason` (for example, `{ "status": "rejected", "rejectionReason": "Unavailable at the requested time" }`) |
-| GET | `/api/notifications` | Signed-in user | Get the latest 30 notifications and unread count |
-| PATCH | `/api/notifications/:id/read` | Signed-in user | Mark one of the user's notifications as read |
-| PATCH | `/api/notifications/read-all` | Signed-in user | Mark all of the user's notifications as read |
-| GET | `/api/admin/users` | Admin | List users; optional `role`, `search`, `page`, and `limit` filters |
-| POST | `/api/admin/doctors` | Admin | Create a doctor using multipart form data (`name`, `email`, `password`, `specialization`, `experience`, JSON `availability`, and optional `image` file in JPEG, PNG, or WebP format up to 5 MB) |
-| DELETE | `/api/admin/users/:id` | Admin | Deactivate a doctor or patient while retaining appointment history; pending/approved doctor appointments are cancelled |
-| PATCH | `/api/admin/users/:id/activate` | Admin | Reactivate a doctor or patient; doctor appointments cancelled because of deactivation return to `pending` if upcoming or become `expired` if past |
-| GET | `/api/admin/appointments` | Admin | List appointments; optional `search`, `status`, `page`, and `limit` filters |
-| GET | `/api/admin/stats` | Admin | Get patient, doctor, and appointment totals |
+| POST | `/api/v1/auth/register` | Public | Register a customer/provider, or an admin with `inviteCode` |
+| POST | `/api/v1/auth/login` | Public | Log in (rate limited) |
+| POST | `/api/v1/auth/logout` | Public | Clear the login cookie |
+| GET | `/api/v1/auth/me` | Signed in | Return the current profile |
+| GET/POST | `/api/v1/categories` | Public/Admin | List active categories / create a category |
+| GET | `/api/v1/services` | Public | Search active verified-provider services; optional `category`, `provider`, `search` |
+| GET | `/api/v1/services/:id` | Public | View a service |
+| POST/PATCH/DELETE | `/api/v1/services` and `/api/v1/services/:id` | Verified provider | Manage own services |
+| GET | `/api/v1/providers` and `/api/v1/providers/:id` | Public | List/view verified providers |
+| PATCH | `/api/v1/providers/me` | Provider | Update own profile |
+| POST | `/api/v1/providers/me/verification-documents` | Provider | Upload up to five PDF/JPEG/PNG files (`documents`) to ImageKit |
+| GET | `/api/v1/providers/pending` | Admin | List providers awaiting review |
+| PATCH | `/api/v1/providers/:id/verify` | Admin | Set `status` to `verified` or `rejected`; rejection requires `reason` |
+| POST/GET | `/api/v1/bookings` | Customer / Customer, Provider, Admin | Create a booking / list owned bookings |
+| GET | `/api/v1/bookings/:id` | Booking owner/Admin | View booking and immutable status history |
+| GET | `/api/v1/bookings/:id/receipt` | Booking customer, provider, or Admin | View a paid/refunded receipt; returns 404 if not owned and 409 if unpaid |
+| PATCH | `/api/v1/bookings/:id/status` | Booking owner/Admin | Apply an allowed status transition; cancellation/rejection needs `reason` |
+| GET | `/api/v1/bookings/admin/all` | Admin | Filter and paginate by `status`, `provider`, `category`, `area`, `q`, `from`, and `to` |
+| GET | `/api/v1/wallet` | Customer | View wallet balance and latest transactions |
+| POST | `/api/v1/bookings/:id/pay` | Customer | Pay a booking from wallet; send unique `Idempotency-Key` header |
+| GET/PATCH | `/api/v1/notifications`, `/api/v1/notifications/:id/read` | Signed in | List notifications/unread count and mark one read |
+| PATCH | `/api/v1/notifications/read-all` | Signed in | Mark all notifications read |
+| GET | `/api/v1/admin/stats` | Admin | Dashboard counts, category/area booking breakdowns, and completed booking-payment revenue by category |
+| POST | `/api/v1/admin/wallets/credit` | Admin | Credit a customer wallet (`userId`, `amount`, unique `Idempotency-Key`) |
 | GET | `/api/health` | Public | Health check |
 
-Public registration always creates a patient; doctor accounts are created by admins, and admin accounts are provisioned with the seed command. Doctor availability uses weekday names and 24-hour times, for example `{ "availableDays": ["Monday", "Wednesday"], "startTime": "09:00", "endTime": "17:00" }`. Existing doctors and older create requests default to Monday-Friday, 09:00-17:00. Booking requests outside a doctor's schedule are rejected by the API. `CLINIC_TIME_ZONE` controls past-appointment checks and defaults to `Asia/Karachi`. When a doctor is reactivated, only appointments cancelled because that doctor was deactivated are recovered: upcoming appointments return to `pending`, and past appointments become `expired`; their deactivation cancellation note is removed. Helmet adds standard security headers to API responses. Patients can only access their own appointments, and doctors can only update appointments assigned to them. Pending and approved appointments reserve a doctor's date/time slot. Doctors must provide a decline reason; patients can see it on their appointment. Deactivated doctors remain visible in the directory as unavailable; their pending and approved appointments are cancelled with a cancellation reason.
-
-Appointment requests create a notification for the assigned doctor; approvals and declines create notifications for the patient, including a decline reason when applicable. Notifications are stored for later sign-in, and the portal refreshes them every 30 seconds.
-
-Doctor profile photos are stored in ImageKit and shown in the public doctor directory and admin user list. Configure `IMAGEKIT_PRIVATE_KEY` in the backend environment to enable photo uploads; the image field is optional when creating a doctor.
+Booking IDs use the `SH-YYYY-####` sequence. The booking lifecycle is Requested (`pending`) → Accepted (`confirmed`) → On the way (`on_the_way`) → In Progress (`in_progress`) → Completed (`completed`); providers may decline a request, customers may cancel pending or accepted bookings, and admins may cancel pending, accepted, on-the-way, or in-progress bookings. Status changes are role- and ownership-checked. Mongoose hooks initialize status history and append each transition; direct status or history edits are rejected. Wallet payment and payment-record creation run in a MongoDB transaction, so the MongoDB deployment must support transactions (for example, a replica set or Atlas). Authenticated Socket.IO clients use `auth: { token: "<JWT>" }`; `booking:new` is sent to the provider when a booking is created, `booking:status` to both booking participants when its status changes, and `notification:new` to the notification recipient. Notifications are also persisted. Provider document uploads require `IMAGEKIT_PRIVATE_KEY`.

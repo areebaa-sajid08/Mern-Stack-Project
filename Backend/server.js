@@ -1,6 +1,8 @@
 import "dotenv/config";
+import { createServer } from "node:http";
 import app from "./src/app.js";
 import connectDB from "./src/db/db.js";
+import { initializeSockets } from "./src/sockets/index.js";
 
 const port = Number(process.env.PORT) || 3000;
 
@@ -10,12 +12,14 @@ async function startServer() {
     }
 
     await connectDB();
-    app.listen(port, () => {
-        console.log(`Clinic appointment API listening on port ${port}`);
+    const httpServer = createServer(app);
+    initializeSockets(httpServer);
+    httpServer.listen(port, () => {
+        console.log(`Sahulat Services API listening on port ${port}`);
     });
 }
 
 startServer().catch(error => {
-    console.error("Could not start the clinic appointment API:", error.message);
+    console.error("Could not start the Sahulat Services API:", error.message);
     process.exitCode = 1;
 });

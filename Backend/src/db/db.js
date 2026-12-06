@@ -3,9 +3,9 @@ import mongoose from "mongoose";
 let connectionPromise;
 
 async function connectDB() {
-    const uri = process.env.MONGODB_URI;
+    const uri = process.env.MONGODB_URI || process.env.MONGO_URI;
     if (!uri) {
-        throw new Error("MONGODB_URI must be set");
+        throw new Error("MONGODB_URI or MONGO_URI must be set");
     }
     if (mongoose.connection.readyState === 1) {
         return mongoose.connection;

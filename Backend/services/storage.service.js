@@ -12,7 +12,7 @@ async function uploadFile(buffer, originalName = "image.jpg", folder = "products
     const safeExtension = /^\.[a-z0-9]{1,5}$/.test(extension) ? extension : ".jpg";
     const response = await client.files.upload({
         file: buffer.toString("base64"),
-        fileName: `image-${randomUUID()}${safeExtension}`,
+        fileName: `upload-${randomUUID()}${safeExtension}`,
         folder
       });
       return response

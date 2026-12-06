@@ -1,16 +1,14 @@
-# React + Vite
+# Sahulat frontend
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Responsive React marketplace and role-based workspaces for the Sahulat Services Platform.
 
-Currently, two official plugins are available:
+## Run locally
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+1. Install dependencies with `npm install`.
+2. Copy `.env.example` to `.env` and set `VITE_API_URL` to the backend base URL (default: `http://localhost:3000/api/v1`).
+3. Start the API and seed its service categories with `npm run seed` from the backend folder.
+4. Start the frontend with `npm run dev`.
 
-## React Compiler
+The app includes public service discovery, sign-up/sign-in, customer bookings and wallet, provider document verification and service management, admin review/reporting, and persisted/realtime notifications. Frontend API requests include credentials and use the backend's versioned routes. Signed-in Socket.IO clients authenticate with the session JWT and consume `booking:new`, `booking:status`, and `notification:new` events.
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+Run `npm run build` and `npm run lint` before deploying. The production web server should route SPA paths such as `/bookings`, `/provider`, and `/admin` back to `index.html`.

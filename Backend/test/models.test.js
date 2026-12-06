@@ -5,16 +5,22 @@ import bcrypt from "bcryptjs";
 import mongoose from "mongoose";
 import app from "../src/app.js";
 import { getLoginStatus } from "../src/controllers/auth.controller.js";
-import { updateAppointmentStatus } from "../src/controllers/appointments.controller.js";
-import appointmentModel from "../src/models/appointments.model.js";
-import notificationModel from "../src/models/notifications.model.js";
-import userModel from "../src/models/users.model.js";
-import { DEFAULT_DOCTOR_AVAILABILITY, isDoctorAvailable } from "../src/utils/availability.js";
+import { parseAdminBookingFilters } from "../src/controllers/sahulat-admin.controller.js";
 import {
-    getClinicDateTime,
-    getReactivatedAppointmentStatus
-} from "../src/utils/appointment-recovery.js";
-import { getSupportedImageExtension } from "../src/utils/image-validation.js";
+    bookingTransitions,
+    buildBookingStatusEvent,
+    buildNewBookingEvent,
+    buildBookingReceiptData,
+    canTransitionBooking,
+    getBookingReceiptFilter,
+    shouldRefundBooking
+} from "../src/controllers/sahulat-bookings.controller.js";
+import { canPayBooking } from "../src/controllers/sahulat-payments.controller.js";
+import notificationModel from "../src/models/notifications.model.js";
+import bookingModel from "../src/models/bookings.model.js";
+import paymentModel from "../src/models/payments.model.js";
+import userModel from "../src/models/users.model.js";
+import { getSocketAuthToken } from "../src/sockets/index.js";
 
 test("login distinguishes inactive accounts from invalid credentials", async () => {
     const password = "correct-password";
@@ -29,91 +35,7 @@ test("login distinguishes inactive accounts from invalid credentials", async () 
     assert.equal(await getLoginStatus(null, password), "invalid");
 });
 
-test("doctor availability only allows configured weekdays and times", () => {
-    const schedule = {
-        availableDays: ["Monday", "Wednesday"],
-        startTime: "09:00",
-        endTime: "17:00"
-    };
-
-    assert.equal(isDoctorAvailable(schedule, "2030-06-17", "09:00"), true);
-    assert.equal(isDoctorAvailable(schedule, "2030-06-17", "16:59"), true);
-    assert.equal(isDoctorAvailable(schedule, "2030-06-17", "17:00"), false);
-    assert.equal(isDoctorAvailable(schedule, "2030-06-18", "10:00"), false);
-    assert.equal(isDoctorAvailable(schedule, "invalid-date", "10:00"), false);
-    assert.equal(isDoctorAvailable(undefined, "2030-06-17", "10:00"), true);
-    assert.equal(isDoctorAvailable(undefined, "2030-06-22", "10:00"), false);
-});
-
-test("reactivated appointments are classified using the clinic timezone", () => {
-    const now = new Date("2030-06-17T07:00:00.000Z");
-    const appointmentDate = new Date("2030-06-17T00:00:00.000Z");
-
-    assert.deepEqual(getClinicDateTime(now, "Asia/Karachi"), {
-        date: "2030-06-17",
-        time: "12:00:00"
-    });
-    assert.equal(getReactivatedAppointmentStatus(appointmentDate, "11:59", now), "expired");
-    assert.equal(getReactivatedAppointmentStatus(appointmentDate, "12:00", now), "pending");
-    assert.equal(
-        getReactivatedAppointmentStatus(appointmentDate, "12:00", new Date("2030-06-17T07:00:01.000Z")),
-        "expired"
-    );
-    assert.equal(
-        getReactivatedAppointmentStatus(new Date("2030-06-16T00:00:00.000Z"), "23:59", now),
-        "expired"
-    );
-    assert.equal(
-        getReactivatedAppointmentStatus(new Date("2030-06-18T00:00:00.000Z"), "09:00", now),
-        "pending"
-    );
-});
-
-test("doctor cannot reject an appointment without a decline reason", async () => {
-    const response = {
-        statusCode: 0,
-        status(code) {
-            this.statusCode = code;
-            return this;
-        },
-        json(body) {
-            this.body = body;
-            return this;
-        }
-    };
-
-    await updateAppointmentStatus(
-        { body: { status: "rejected" }, params: { id: "invalid-id" }, user: { id: "doctor-id" } },
-        response
-    );
-
-    assert.equal(response.statusCode, 400);
-    assert.match(response.body.message, /decline reason is required/i);
-});
-
-test("completed status passes request validation before appointment lookup", async () => {
-    const response = {
-        statusCode: 0,
-        status(code) {
-            this.statusCode = code;
-            return this;
-        },
-        json(body) {
-            this.body = body;
-            return this;
-        }
-    };
-
-    await updateAppointmentStatus(
-        { body: { status: "completed" }, params: { id: "invalid-id" }, user: { id: "doctor-id" } },
-        response
-    );
-
-    assert.equal(response.statusCode, 400);
-    assert.match(response.body.message, /invalid appointment id/i);
-});
-
-test("API keeps role-specific routes protected and validates public registration", async t => {
+test("API exposes Sahulat routes and removes the legacy clinic API", async t => {
     const server = app.listen(0, "127.0.0.1");
     await once(server, "listening");
     t.after(() => new Promise(resolve => server.close(resolve)));
@@ -122,17 +44,34 @@ test("API keeps role-specific routes protected and validates public registration
     const healthResponse = await fetch(`${base}/api/health`);
     assert.equal(healthResponse.status, 200);
     assert.equal(healthResponse.headers.get("x-content-type-options"), "nosniff");
-    assert.equal((await fetch(`${base}/api/appointments/my`)).status, 401);
-    assert.equal((await fetch(`${base}/api/notifications`)).status, 401);
-    assert.equal((await fetch(`${base}/api/notifications/read-all`, { method: "PATCH" })).status, 401);
-    assert.equal((await fetch(`${base}/api/admin/stats`)).status, 401);
+    assert.equal((await fetch(`${base}/api/appointments/my`)).status, 404);
+    assert.equal((await fetch(`${base}/api/doctors`)).status, 404);
+    assert.equal((await fetch(`${base}/api/auth/login`, { method: "POST" })).status, 404);
+    assert.equal((await fetch(`${base}/api/notifications`)).status, 404);
+    assert.equal((await fetch(`${base}/api/notifications/read-all`, { method: "PATCH" })).status, 404);
+    assert.equal((await fetch(`${base}/api/admin/stats`)).status, 404);
+    assert.equal((await fetch(`${base}/api/v1/admin/stats`)).status, 401);
+    assert.equal((await fetch(`${base}/api/v1/bookings/507f1f77bcf86cd799439011/receipt`)).status, 401);
+    const bookingPaymentPath = `${base}/api/v1/bookings/507f1f77bcf86cd799439011/pay`;
+    assert.equal((await fetch(bookingPaymentPath, { method: "POST" })).status, 401);
+    assert.equal((await fetch(`${base}/api/v1/wallet/topup`, { method: "POST" })).status, 401);
+    assert.equal((await fetch(`${base}/api/v1/payments/booking`, { method: "POST" })).status, 404);
+    const providerVerificationPath = `${base}/api/v1/providers/507f1f77bcf86cd799439011/verify`;
+    assert.equal((await fetch(providerVerificationPath, { method: "PATCH" })).status, 401);
+    assert.equal((await fetch(`${base}/api/v1/providers/507f1f77bcf86cd799439011/verification`, { method: "PATCH" })).status, 404);
 
-    const invalidRegistration = await fetch(`${base}/api/auth/register`, {
+    const invalidAdminInvite = await fetch(`${base}/api/v1/auth/register`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ name: "Sam Patient", email: "sam@example.com", password: "password123", role: "admin" })
+        body: JSON.stringify({
+            name: "Platform Admin",
+            email: "admin@example.com",
+            password: "password123",
+            role: "admin",
+            inviteCode: "incorrect"
+        })
     });
-    assert.equal(invalidRegistration.status, 400);
+    assert.equal(invalidAdminInvite.status, 403);
 
     const blockedOrigin = await fetch(`${base}/api/health`, {
         headers: { origin: "https://untrusted.example" }
@@ -146,93 +85,338 @@ test("API keeps role-specific routes protected and validates public registration
     assert.equal(hostedOrigin.headers.get("access-control-allow-origin"), "https://final-hackathon-practice-q631.vercel.app");
 });
 
-test("user model accepts clinic roles and requires doctor details", async () => {
-    const patient = new userModel({
-        name: "Sam Patient",
-        email: "sam@example.com",
-        password: "hashed-password",
-        role: "patient"
+test("booking receipts include payment and refund data", () => {
+    const booking = {
+        bookingNumber: "SH-2030-0003",
+        service: { title: "Home cleaning", category: { name: "Cleaning" } },
+        provider: { name: "Provider One" },
+        customer: { name: "Customer One" },
+        scheduledAt: new Date("2030-06-18T10:00:00.000Z"),
+        address: "123 Main Street",
+        paymentStatus: "refunded"
+    };
+    const payment = {
+        transactionId: "payment-transaction",
+        amount: 125,
+        method: "wallet",
+        createdAt: new Date("2030-06-17T10:00:00.000Z")
+    };
+    const refund = {
+        transactionId: "refund-transaction",
+        amount: 125,
+        createdAt: new Date("2030-06-19T10:00:00.000Z")
+    };
+    assert.deepEqual(buildBookingReceiptData(booking, payment, refund), {
+        receiptNumber: "payment-transaction",
+        bookingNumber: "SH-2030-0003",
+        serviceTitle: "Home cleaning",
+        category: "Cleaning",
+        providerName: "Provider One",
+        customerName: "Customer One",
+        scheduledAt: booking.scheduledAt,
+        address: "123 Main Street",
+        amount: 125,
+        paymentMethod: "wallet",
+        paidAt: payment.createdAt,
+        paymentStatus: "refunded",
+        refund: {
+            transactionId: "refund-transaction",
+            amount: 125,
+            refundedAt: refund.createdAt
+        }
     });
-    await patient.validate();
-    assert.equal(Object.hasOwn(patient.toJSON(), "password"), false);
+    const paidReceipt = buildBookingReceiptData({ ...booking, paymentStatus: "paid" }, payment);
+    assert.equal(paidReceipt.paymentStatus, "paid");
+    assert.equal(Object.hasOwn(paidReceipt, "refund"), false);
+    assert.deepEqual(
+        getBookingReceiptFilter({ role: "customer", id: "customer-id" }, "booking-id"),
+        { _id: "booking-id", customer: "customer-id" }
+    );
+    assert.deepEqual(
+        getBookingReceiptFilter({ role: "provider", id: "provider-id" }, "booking-id"),
+        { _id: "booking-id", provider: "provider-id" }
+    );
+    assert.deepEqual(
+        getBookingReceiptFilter({ role: "admin", id: "admin-id" }, "booking-id"),
+        { _id: "booking-id" }
+    );
+});
 
-    const doctor = new userModel({
-        name: "Alex Doctor",
-        email: "alex@example.com",
+test("booking socket events expose concise live update payloads", () => {
+    const changedAt = new Date("2030-06-18T10:00:00.000Z");
+    const booking = {
+        _id: "booking-id",
+        bookingNumber: "SH-2030-0004",
+        service: { title: "Home cleaning" },
+        customer: { name: "Customer One" },
+        scheduledAt: changedAt,
+        address: "123 Main Street",
+        amount: 125,
+        status: "confirmed",
+        paymentStatus: "unpaid",
+        statusHistory: [{ to: "confirmed", changedAt }]
+    };
+    assert.deepEqual(buildNewBookingEvent(booking), {
+        bookingId: "booking-id",
+        bookingNumber: "SH-2030-0004",
+        serviceTitle: "Home cleaning",
+        customerName: "Customer One",
+        scheduledAt: changedAt,
+        address: "123 Main Street",
+        amount: 125,
+        status: "confirmed",
+        paymentStatus: "unpaid"
+    });
+    assert.deepEqual(buildBookingStatusEvent(booking), {
+        bookingId: "booking-id",
+        bookingNumber: "SH-2030-0004",
+        status: "confirmed",
+        paymentStatus: "unpaid",
+        changedAt
+    });
+});
+
+test("socket auth supports the bearer token and authenticated session cookie", () => {
+    assert.equal(getSocketAuthToken("bearer-token", "token=cookie-token"), "bearer-token");
+    assert.equal(getSocketAuthToken(undefined, "theme=light; token=cookie-token"), "cookie-token");
+    assert.equal(getSocketAuthToken(undefined, "theme=light"), null);
+});
+
+test("admin booking filters validate and build a bounded query", () => {
+    const providerId = new mongoose.Types.ObjectId();
+    const parsed = parseAdminBookingFilters({
+        status: "completed",
+        provider: providerId.toString(),
+        category: "Home-Cleaning",
+        area: "Lahore DHA",
+        q: "SH-2030-1",
+        from: "2030-06-01",
+        to: "2030-06-30",
+        page: "2",
+        limit: "25"
+    });
+    assert.equal(parsed.error, undefined);
+    assert.equal(parsed.filter.status, "completed");
+    assert.equal(parsed.filter.provider.toString(), providerId.toString());
+    assert.equal(parsed.filter.categorySlug, "home-cleaning");
+    assert.equal(parsed.filter.area.test("lahore dha"), true);
+    assert.equal(parsed.search.test("sh-2030-1"), true);
+    assert.equal(parsed.filter.createdAt.$gte.toISOString(), "2030-06-01T00:00:00.000Z");
+    assert.equal(parsed.filter.createdAt.$lte.toISOString(), "2030-06-30T23:59:59.999Z");
+    assert.equal(parsed.page, 2);
+    assert.equal(parsed.limit, 25);
+
+    assert.match(parseAdminBookingFilters({ status: "unknown" }).error, /status/);
+    assert.match(parseAdminBookingFilters({ page: "0" }).error, /page/);
+    assert.match(parseAdminBookingFilters({ limit: "101" }).error, /limit/);
+    assert.match(parseAdminBookingFilters({ from: "2030-06-20", to: "2030-06-01" }).error, /from/);
+    assert.match(parseAdminBookingFilters({ q: ["first", "second"] }).error, /single string/);
+    assert.match(parseAdminBookingFilters({ unused: "value" }).error, /Unsupported/);
+});
+
+test("Sahulat user roles and provider verification profile validate", async () => {
+    const customer = new userModel({
+        name: "Customer One",
+        email: "customer@example.com",
+        password: "hashed-password",
+        role: "customer"
+    });
+    await customer.validate();
+
+    const provider = new userModel({
+        name: "Provider One",
+        email: "provider@example.com",
+        password: "hashed-password",
+        role: "provider",
+        providerProfile: {
+            verificationStatus: "pending",
+            verificationDocuments: ["https://ik.imagekit.io/example/document.pdf"]
+        }
+    });
+    await provider.validate();
+    assert.equal(provider.providerProfile.verificationStatus, "pending");
+    provider.providerProfile.verificationStatus = "approved";
+    const error = await provider.validate().then(() => null, validationError => validationError);
+    assert.ok(error.errors["providerProfile.verificationStatus"]);
+});
+
+test("Sahulat booking history and wallet ledger entries validate", async () => {
+    const customer = new mongoose.Types.ObjectId();
+    const provider = new mongoose.Types.ObjectId();
+    const service = new mongoose.Types.ObjectId();
+    const booking = new bookingModel({
+        bookingNumber: "SH-2030-0001",
+        customer,
+        provider,
+        service,
+        scheduledAt: new Date("2030-06-18T10:00:00.000Z"),
+        address: "123 Main Street",
+        categorySlug: "home-cleaning",
+        categoryName: "Home Cleaning",
+        area: "Lahore",
+        amount: 125,
+        status: "confirmed"
+    });
+    await booking.validate();
+    assert.deepEqual(
+        booking.statusHistory.map(({ from, to, changedBy }) => ({ from, to, changedBy })),
+        [{ from: null, to: "confirmed", changedBy: customer }]
+    );
+    assert.ok(booking.statusHistory[0].changedAt instanceof Date);
+    assert.equal(booking.categorySlug, "home-cleaning");
+    assert.equal(booking.categoryName, "Home Cleaning");
+    assert.equal(booking.area, "Lahore");
+    booking.status = "on_the_way";
+    await booking.validate();
+
+    const walletCredit = new paymentModel({
+        customer,
+        idempotencyKey: "admin-credit-0001",
+        amount: 500,
+        type: "wallet_credit",
+        method: "admin",
+        transactionId: "transaction-0001",
+        creditedBy: new mongoose.Types.ObjectId()
+    });
+
+    test("booking lifecycle passes through on-the-way before work starts", () => {
+        assert.deepEqual(bookingTransitions.provider.confirmed, ["on_the_way"]);
+        assert.deepEqual(bookingTransitions.provider.on_the_way, ["in_progress"]);
+        assert.deepEqual(bookingTransitions.provider.in_progress, ["completed"]);
+        assert.equal(bookingTransitions.customer.on_the_way, undefined);
+    });
+    await walletCredit.validate();
+
+    const walletTopUp = new paymentModel({
+        customer,
+        idempotencyKey: "wallet-topup-0001",
+        amount: 1_000,
+        type: "wallet_topup",
+        method: "wallet",
+        status: "paid",
+        transactionId: "transaction-topup-0001"
+    });
+    await walletTopUp.validate();
+});
+
+test("booking status and history are protected by Mongoose hooks", async () => {
+    const id = new mongoose.Types.ObjectId();
+    const customer = new mongoose.Types.ObjectId();
+    const originalFindOneAndUpdate = bookingModel.collection.findOneAndUpdate;
+    let capturedUpdate;
+    bookingModel.collection.findOneAndUpdate = async (_filter, update) => {
+        capturedUpdate = update;
+        return null;
+    };
+    try {
+        await bookingModel.transitionStatus(
+            { _id: id, status: "pending" },
+            { status: "confirmed", changedBy: customer },
+            { returnDocument: "after", runValidators: true }
+        );
+    } finally {
+        bookingModel.collection.findOneAndUpdate = originalFindOneAndUpdate;
+    }
+    assert.equal(capturedUpdate.$push.statusHistory.from, "pending");
+    assert.equal(capturedUpdate.$push.statusHistory.to, "confirmed");
+    assert.equal(capturedUpdate.$push.statusHistory.changedBy.toString(), customer.toString());
+    assert.ok(capturedUpdate.$push.statusHistory.changedAt instanceof Date);
+
+    await assert.rejects(
+        bookingModel.updateOne({ _id: id }, { $set: { status: "cancelled" } }).exec(),
+        /Booking status and history must be updated through the status transition method/
+    );
+    await assert.rejects(
+        bookingModel.findOneAndUpdate({ _id: id }, { $set: { status: "cancelled" } }).exec(),
+        /Booking status must be changed through the status transition method/
+    );
+    await assert.rejects(
+        bookingModel.updateOne({ _id: id }, { $push: { statusHistory: { to: "cancelled" } } }).exec(),
+        /Booking status and history must be updated through the status transition method/
+    );
+    await assert.rejects(
+        bookingModel.updateOne({ _id: id }, { $pull: { statusHistory: { to: "pending" } } }).exec(),
+        /Booking status and history must be updated through the status transition method/
+    );
+
+    const makeExistingBooking = () => bookingModel.hydrate({
+        _id: id,
+        bookingNumber: "SH-2030-0002",
+        customer,
+        provider: new mongoose.Types.ObjectId(),
+        service: new mongoose.Types.ObjectId(),
+        scheduledAt: new Date("2030-06-18T10:00:00.000Z"),
+        address: "123 Main Street",
+        amount: 125,
+        status: "pending",
+        statusHistory: [{ from: null, to: "pending", changedBy: customer }]
+    });
+    const editedBooking = makeExistingBooking();
+    editedBooking.statusHistory[0].to = "completed";
+    const editError = await editedBooking.validate().then(() => null, validationError => validationError);
+    assert.ok(editError.errors.statusHistory);
+
+    const deletedBooking = makeExistingBooking();
+    deletedBooking.statusHistory.splice(0, 1);
+    const deleteError = await deletedBooking.validate().then(() => null, validationError => validationError);
+    assert.ok(deleteError.errors.statusHistory);
+});
+
+test("booking transitions enforce lifecycle, role, owner, payment and refund rules", () => {
+    const customerId = new mongoose.Types.ObjectId();
+    const providerId = new mongoose.Types.ObjectId();
+    const booking = {
+        customer: customerId,
+        provider: providerId,
+        status: "confirmed",
+        paymentStatus: "unpaid"
+    };
+    const provider = { id: providerId, role: "provider" };
+    const customer = { id: customerId, role: "customer" };
+
+    assert.deepEqual(bookingTransitions.provider.confirmed, ["on_the_way"]);
+    assert.deepEqual(bookingTransitions.provider.on_the_way, ["in_progress"]);
+    assert.deepEqual(bookingTransitions.provider.in_progress, ["completed"]);
+    assert.ok(bookingTransitions.admin.on_the_way.includes("cancelled"));
+    assert.deepEqual(bookingTransitions.customer, { pending: ["cancelled"], confirmed: ["cancelled"] });
+    assert.equal(canTransitionBooking(provider, booking, "on_the_way"), true);
+    assert.equal(canTransitionBooking(provider, booking, "in_progress"), false);
+    assert.equal(canTransitionBooking({ ...customer, role: "unknown" }, booking, "on_the_way"), false);
+    assert.equal(canTransitionBooking({ ...customer, id: new mongoose.Types.ObjectId() }, booking, "cancelled"), false);
+
+    booking.status = "on_the_way";
+    assert.equal(canTransitionBooking(customer, booking, "cancelled"), false);
+    assert.equal(canTransitionBooking({ role: "admin" }, booking, "cancelled"), true);
+    assert.equal(canPayBooking(booking), true);
+    assert.equal(shouldRefundBooking({ ...booking, paymentStatus: "paid" }, "cancelled"), true);
+});
+
+test("user model rejects legacy clinic roles", async () => {
+    const user = new userModel({
+        name: "Former Doctor",
+        email: "doctor@example.com",
         password: "hashed-password",
         role: "doctor"
     });
-    const error = await doctor.validate().then(() => null, validationError => validationError);
-    assert.ok(error.errors.specialization);
-    assert.ok(error.errors.experience);
-    assert.deepEqual(doctor.availability.availableDays, DEFAULT_DOCTOR_AVAILABILITY.availableDays);
-
-    doctor.specialization = "Family Medicine";
-    doctor.experience = 4;
-    doctor.profileImage = "https://images.example.test/doctor.webp";
-    await doctor.validate();
-    assert.equal(doctor.profileImage, "https://images.example.test/doctor.webp");
+    const error = await user.validate().then(() => null, validationError => validationError);
+    assert.ok(error.errors.role);
 });
 
-test("doctor profile images accept supported image signatures and reject mismatches", () => {
-    const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0x00]);
-    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-    const webp = Buffer.alloc(12);
-    webp.write("RIFF", 0);
-    webp.write("WEBP", 8);
-
-    assert.equal(getSupportedImageExtension({ mimetype: "image/jpeg", buffer: jpeg }), ".jpg");
-    assert.equal(getSupportedImageExtension({ mimetype: "image/png", buffer: png }), ".png");
-    assert.equal(getSupportedImageExtension({ mimetype: "image/webp", buffer: webp }), ".webp");
-    assert.equal(getSupportedImageExtension({ mimetype: "image/png", buffer: jpeg }), null);
-    assert.equal(getSupportedImageExtension({ mimetype: "image/jpeg", buffer: png }), null);
-    assert.equal(getSupportedImageExtension({ mimetype: "image/svg+xml", buffer: Buffer.from("<svg/>") }), null);
-    assert.equal(getSupportedImageExtension(undefined), null);
-});
-
-test("notification model validates recipient, appointment, and event type", async () => {
+test("notification model validates Sahulat booking event types", async () => {
     const notification = new notificationModel({
         recipient: new mongoose.Types.ObjectId(),
-        appointment: new mongoose.Types.ObjectId(),
-        type: "appointment_requested",
-        title: "New appointment request",
-        message: "A patient requested an appointment."
+        booking: new mongoose.Types.ObjectId(),
+        type: "booking_created",
+        title: "New booking request",
+        message: "A customer requested a booking."
     });
     await notification.validate();
     assert.equal(notification.readAt, null);
 
-    notification.type = "appointment_cancelled";
+    notification.type = "wallet_topup";
+    await notification.validate();
+
+    notification.type = "appointment_requested";
     const error = await notification.validate().then(() => null, validationError => validationError);
     assert.ok(error.errors.type);
-    notification.type = "appointment_completed";
-    await notification.validate();
-});
-
-test("appointment model validates slot time and allowed statuses", async () => {
-    const appointment = new appointmentModel({
-        patient: new mongoose.Types.ObjectId(),
-        doctor: new mongoose.Types.ObjectId(),
-        appointmentDate: new Date("2030-06-15T00:00:00.000Z"),
-        appointmentTime: "09:30",
-        reason: "Annual checkup",
-        status: "pending",
-        cancellationReason: "Cancelled because the doctor is not available at this time.",
-        rejectionReason: "The doctor is unavailable at the requested time."
-    });
-    await appointment.validate();
-    appointment.status = "expired";
-    await appointment.validate();
-    appointment.status = "completed";
-    await appointment.validate();
-    assert.equal(
-        appointment.cancellationReason,
-        "Cancelled because the doctor is not available at this time."
-    );
-    assert.equal(appointment.rejectionReason, "The doctor is unavailable at the requested time.");
-
-    appointment.appointmentTime = "9:30";
-    appointment.status = "confirmed";
-    const error = await appointment.validate().then(() => null, validationError => validationError);
-    assert.ok(error.errors.appointmentTime);
-    assert.ok(error.errors.status);
 });

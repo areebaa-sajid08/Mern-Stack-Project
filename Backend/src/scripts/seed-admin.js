@@ -4,9 +4,10 @@ import mongoose from "mongoose";
 import userModel from "../models/users.model.js";
 
 async function seedAdmin() {
-    const { MONGODB_URI, ADMIN_NAME, ADMIN_EMAIL, ADMIN_PASSWORD } = process.env;
+    const MONGODB_URI = process.env.MONGODB_URI || process.env.MONGO_URI;
+    const { ADMIN_NAME, ADMIN_EMAIL, ADMIN_PASSWORD } = process.env;
     if (!MONGODB_URI || !ADMIN_NAME || !ADMIN_EMAIL || !ADMIN_PASSWORD) {
-        throw new Error("Set MONGODB_URI, ADMIN_NAME, ADMIN_EMAIL, and ADMIN_PASSWORD before seeding");
+        throw new Error("Set MONGODB_URI (or MONGO_URI), ADMIN_NAME, ADMIN_EMAIL, and ADMIN_PASSWORD before seeding");
     }
     if (ADMIN_PASSWORD.length < 8 || ADMIN_PASSWORD.length > 128) {
         throw new Error("ADMIN_PASSWORD must be between 8 and 128 characters");
