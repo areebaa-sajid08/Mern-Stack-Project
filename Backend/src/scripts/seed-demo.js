@@ -1,5 +1,6 @@
 import "dotenv/config";
 import bcrypt from "bcryptjs";
+import { randomBytes } from "node:crypto";
 import mongoose from "mongoose";
 import { readFile } from "node:fs/promises";
 import bookingCounterModel from "../models/booking-counter.model.js";
@@ -440,7 +441,13 @@ async function seedDemo() {
         // Seed full historical transitions directly; runtime hooks keep booking history append-only.
         const result = await bookingModel.collection.updateOne(
             { bookingNumber },
-            { $set: bookingDocument, $setOnInsert: { createdAt: booking.bookedAt } },
+            {
+                $set: bookingDocument,
+                $setOnInsert: {
+                    createdAt: booking.bookedAt,
+                    publicTrackingToken: randomBytes(12).toString("hex")
+                }
+            },
             { upsert: true }
         );
         if (!existing && result.upsertedCount) createdCounts.bookings += 1;
@@ -514,7 +521,10 @@ async function seedDemo() {
                     statusHistory,
                     updatedAt: statusHistory[statusHistory.length - 1].changedAt
                 },
-                $setOnInsert: { createdAt }
+                $setOnInsert: {
+                    createdAt,
+                    publicTrackingToken: randomBytes(12).toString("hex")
+                }
             },
             { upsert: true }
         );

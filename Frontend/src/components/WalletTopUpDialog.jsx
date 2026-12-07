@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { ShieldCheck } from "lucide-react";
 import Modal from "./Modal.jsx";
 import { apiRequest, formatMoney } from "../lib/api.js";
 import { buttonOutline, buttonPrimary, buttonQuiet, fieldLabel, inputClass } from "../lib/ui.js";
@@ -58,19 +59,21 @@ export default function WalletTopUpDialog({ token, onClose, onSuccess }) {
     }
 
     return (
-        <Modal title="Add money" eyebrow="Simulated wallet top-up" onClose={closeDialog}>
+        <Modal title="Add funds to wallet" eyebrow="Simulated Sahulat Wallet" onClose={closeDialog}>
             <form className="grid gap-5" onSubmit={submitTopUp}>
-                <p className="mb-0 rounded-lg border border-[#e7e9e2] bg-[#f7f8f3] p-3 text-sm text-[#68766d]">
-                    Simulated top-up, no real money is charged.
-                </p>
+                <div className="flex items-start gap-2.5 rounded-xl border border-line bg-[var(--bg-muted)] p-3.5 text-xs leading-relaxed text-ink-secondary">
+                    <ShieldCheck size={17} className="mt-0.5 flex-none text-brand" />
+                    <span>Simulated top-up for testing and bookings — no real card or bank details are collected.</span>
+                </div>
+
                 <fieldset className="grid gap-2">
-                    <legend className={`${fieldLabel} mb-2`}>Choose an amount</legend>
+                    <legend className={`${fieldLabel} mb-2`}>Quick amounts</legend>
                     <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                         {presetAmounts.map(preset => {
                             const selected = customAmount === "" && selectedPreset === preset;
                             return (
                                 <button
-                                    className={`${selected ? buttonPrimary : buttonOutline} w-full px-2`}
+                                    className={`${selected ? buttonPrimary : buttonOutline} w-full px-2 text-xs tabular-nums`}
                                     key={preset}
                                     type="button"
                                     aria-pressed={selected}
@@ -82,10 +85,11 @@ export default function WalletTopUpDialog({ token, onClose, onSuccess }) {
                         })}
                     </div>
                 </fieldset>
+
                 <label className={fieldLabel}>
                     Custom amount (PKR)
                     <input
-                        className={inputClass}
+                        className={`${inputClass} tabular-nums`}
                         type="number"
                         inputMode="numeric"
                         min="100"
@@ -101,12 +105,16 @@ export default function WalletTopUpDialog({ token, onClose, onSuccess }) {
                         autoComplete="off"
                     />
                 </label>
-                {error && <p className="m-0 text-sm text-[#b4493d]" role="alert">{error}</p>}
+
+                {error && <p className="m-0 text-xs font-medium text-[#b93829] dark:text-[#f38b7d]" role="alert">{error}</p>}
+
                 <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-                    <button className={`${buttonQuiet} w-full sm:w-auto`} type="button" onClick={closeDialog} disabled={submitting}>Cancel</button>
+                    <button className={`${buttonQuiet} w-full sm:w-auto`} type="button" onClick={closeDialog} disabled={submitting}>
+                        Cancel
+                    </button>
                     <button className={`${buttonPrimary} w-full sm:w-auto`} type="submit" disabled={submitting}>
                         {submitting && <span className="size-4 animate-spin rounded-full border-2 border-white/40 border-t-white" aria-hidden="true" />}
-                        {submitting ? "Adding money…" : "Add money"}
+                        {submitting ? "Adding funds…" : `Add ${Number.isFinite(amount) && amount >= 100 ? formatMoney(amount) : "funds"}`}
                     </button>
                 </div>
             </form>

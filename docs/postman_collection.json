@@ -173,6 +173,14 @@
       "name": "Bookings",
       "item": [
         {
+          "name": "Public booking tracking",
+          "request": {
+            "method": "GET",
+            "auth": { "type": "noauth" },
+            "url": "{{baseUrl}}/track/{{trackingToken}}"
+          }
+        },
+        {
           "name": "List my bookings",
           "request": { "method": "GET", "url": "{{baseUrl}}/bookings" }
         },

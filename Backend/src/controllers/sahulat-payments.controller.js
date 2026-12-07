@@ -19,7 +19,7 @@ function normalizeIdempotencyKey(value) {
 
 export function canPayBooking(booking) {
     return booking.paymentStatus === "unpaid"
-        && ["pending", "confirmed", "on_the_way", "in_progress"].includes(booking.status);
+        && ["pending", "confirmed", "on_the_way", "in_progress", "completed"].includes(booking.status);
 }
 
 export async function getWallet(req, res) {
@@ -116,7 +116,7 @@ export async function payBooking(req, res) {
     }
     const existing = await paymentModel.findOne({ customer: req.user.id, idempotencyKey });
     if (existing) {
-        if (existing.booking?.toString() !== bookingId) {
+        if (existing.type !== "booking_payment" || existing.booking?.toString() !== bookingId) {
             return res.status(409).json({ success: false, message: "Idempotency key was already used for another request" });
         }
         return res.json({ success: true, data: existing, idempotentReplay: true });
@@ -153,7 +153,7 @@ export async function payBooking(req, res) {
                 transactionId: randomUUID()
             }], { session });
             const updated = await bookingModel.updateOne(
-                { _id: booking.id, paymentStatus: "unpaid", status: { $in: ["pending", "confirmed", "on_the_way", "in_progress"] } },
+                { _id: booking.id, paymentStatus: "unpaid", status: { $in: ["pending", "confirmed", "on_the_way", "in_progress", "completed"] } },
                 { $set: { paymentStatus: "paid" } },
                 { session }
             );

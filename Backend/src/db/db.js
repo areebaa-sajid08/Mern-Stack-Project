@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { ensurePaymentIndexes } from "../models/payments.model.js";
 
 let connectionPromise;
 
@@ -15,7 +16,10 @@ async function connectDB() {
     }
 
     connectionPromise = mongoose.connect(uri, { serverSelectionTimeoutMS: 10000 })
-        .then(connection => {
+        .then(async connection => {
+            await ensurePaymentIndexes().catch(error => {
+                console.warn("Could not verify payment indexes:", error.message);
+            });
             console.log("Connected to MongoDB");
             return connection;
         })

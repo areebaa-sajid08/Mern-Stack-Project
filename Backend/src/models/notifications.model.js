@@ -19,7 +19,8 @@ const notificationSchema = new mongoose.Schema(
                 "provider_verified",
                 "provider_rejected",
                 "payment_completed",
-                "wallet_topup"
+                "wallet_topup",
+                "review_received"
             ],
             required: true
         },

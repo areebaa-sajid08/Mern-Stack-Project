@@ -11,9 +11,11 @@ import {
     buildBookingStatusEvent,
     buildNewBookingEvent,
     buildBookingReceiptData,
+    canCompleteBookingOnScheduledDate,
     canTransitionBooking,
     getBookingReceiptFilter,
-    shouldRefundBooking
+    shouldRefundBooking,
+    updateBookingStatus
 } from "../src/controllers/sahulat-bookings.controller.js";
 import { canPayBooking } from "../src/controllers/sahulat-payments.controller.js";
 import notificationModel from "../src/models/notifications.model.js";
@@ -83,11 +85,18 @@ test("API exposes Sahulat routes and removes the legacy clinic API", async t => 
     });
     assert.equal(hostedOrigin.status, 200);
     assert.equal(hostedOrigin.headers.get("access-control-allow-origin"), "https://final-hackathon-practice-q631.vercel.app");
+
+    const currentVercelOrigin = await fetch(`${base}/api/health`, {
+        headers: { origin: "https://mern-stack-project-jjbf.vercel.app" }
+    });
+    assert.equal(currentVercelOrigin.status, 200);
+    assert.equal(currentVercelOrigin.headers.get("access-control-allow-origin"), "https://mern-stack-project-jjbf.vercel.app");
 });
 
 test("booking receipts include payment and refund data", () => {
     const booking = {
         bookingNumber: "SH-2030-0003",
+        publicTrackingToken: "abcdef0123456789abcdef01",
         service: { title: "Home cleaning", category: { name: "Cleaning" } },
         provider: { name: "Provider One" },
         customer: { name: "Customer One" },
@@ -109,6 +118,7 @@ test("booking receipts include payment and refund data", () => {
     assert.deepEqual(buildBookingReceiptData(booking, payment, refund), {
         receiptNumber: "payment-transaction",
         bookingNumber: "SH-2030-0003",
+        publicTrackingToken: "abcdef0123456789abcdef01",
         serviceTitle: "Home cleaning",
         category: "Cleaning",
         providerName: "Provider One",
@@ -263,6 +273,10 @@ test("Sahulat booking history and wallet ledger entries validate", async () => {
         [{ from: null, to: "confirmed", changedBy: customer }]
     );
     assert.ok(booking.statusHistory[0].changedAt instanceof Date);
+    assert.match(booking.publicTrackingToken, /^[a-f0-9]{24}$/);
+    assert.equal(bookingModel.schema.path("publicTrackingToken").options.unique, true);
+    assert.equal(bookingModel.schema.path("publicTrackingToken").options.sparse, true);
+    assert.equal(bookingModel.schema.path("publicTrackingToken").options.select, false);
     assert.equal(booking.categorySlug, "home-cleaning");
     assert.equal(booking.categoryName, "Home Cleaning");
     assert.equal(booking.area, "Lahore");
@@ -388,7 +402,50 @@ test("booking transitions enforce lifecycle, role, owner, payment and refund rul
     assert.equal(canTransitionBooking(customer, booking, "cancelled"), false);
     assert.equal(canTransitionBooking({ role: "admin" }, booking, "cancelled"), true);
     assert.equal(canPayBooking(booking), true);
+    assert.equal(canPayBooking({ ...booking, status: "completed" }), true);
+    assert.equal(canPayBooking({ ...booking, status: "cancelled" }), false);
     assert.equal(shouldRefundBooking({ ...booking, paymentStatus: "paid" }, "cancelled"), true);
+});
+
+test("providers can complete a booking only on its scheduled Pakistan calendar date", async () => {
+    const scheduledAt = new Date("2030-07-12T10:00:00+05:00");
+    const booking = {
+        provider: new mongoose.Types.ObjectId(),
+        status: "in_progress",
+        scheduledAt
+    };
+
+    assert.equal(canCompleteBookingOnScheduledDate(booking, new Date("2030-07-12T01:00:00.000Z")), true);
+    assert.equal(canCompleteBookingOnScheduledDate(booking, new Date("2030-07-12T19:00:00.000Z")), false);
+    assert.equal(canCompleteBookingOnScheduledDate({ scheduledAt: "invalid" }, new Date()), false);
+
+    const originalFindById = bookingModel.findById;
+    bookingModel.findById = async () => booking;
+    const response = {
+        statusCode: 200,
+        body: null,
+        status(code) {
+            this.statusCode = code;
+            return this;
+        },
+        json(body) {
+            this.body = body;
+            return this;
+        }
+    };
+    try {
+        await updateBookingStatus({
+            params: { id: new mongoose.Types.ObjectId().toString() },
+            user: { id: booking.provider, role: "provider" },
+            body: { status: "completed" }
+        }, response);
+    } finally {
+        bookingModel.findById = originalFindById;
+    }
+
+    assert.equal(response.statusCode, 400);
+    assert.equal(response.body.message, "A booking can only be marked complete on its scheduled date");
+    assert.equal(booking.status, "in_progress");
 });
 
 test("user model rejects legacy clinic roles", async () => {

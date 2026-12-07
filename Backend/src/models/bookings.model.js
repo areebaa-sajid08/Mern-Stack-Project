@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import mongoose from "mongoose";
 
 const statusHistoryChanges = new WeakMap();
@@ -19,6 +20,13 @@ const bookingSchema = new mongoose.Schema(
         customer: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true, index: true },
         provider: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true, index: true },
         service: { type: mongoose.Schema.Types.ObjectId, ref: "Service", required: true },
+        publicTrackingToken: {
+            type: String,
+            unique: true,
+            sparse: true,
+            select: false,
+            default: () => randomBytes(12).toString("hex")
+        },
         scheduledAt: { type: Date, required: true },
         address: { type: String, required: true, trim: true, maxlength: 500 },
         notes: { type: String, trim: true, maxlength: 2000 },

@@ -16,6 +16,7 @@ export function initializeSockets(httpServer) {
         "http://localhost:5173",
         "http://127.0.0.1:5173",
         "https://final-hackathon-practice-q631.vercel.app",
+        "https://mern-stack-project-jjbf.vercel.app",
         ...(process.env.CORS_ORIGINS || "").split(",").map(origin => origin.trim()).filter(Boolean)
     ]);
     io = new Server(httpServer, {

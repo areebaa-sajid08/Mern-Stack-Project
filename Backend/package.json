@@ -12,7 +12,8 @@
     "seed:admin": "node src/scripts/seed-admin.js",
     "seed": "node src/scripts/seed-sahulat.js",
     "seed:demo": "node src/scripts/seed-demo.js",
-    "backfill:booking-fields": "node src/scripts/backfill-booking-fields.js"
+    "backfill:booking-fields": "node src/scripts/backfill-booking-fields.js",
+    "backfill:public-tracking-tokens": "node src/scripts/backfill-public-tracking-tokens.js"
   },
   "dependencies": {
     "@imagekit/nodejs": "^7.12.1",

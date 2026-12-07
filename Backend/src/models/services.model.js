@@ -8,6 +8,7 @@ const serviceSchema = new mongoose.Schema(
         description: { type: String, required: true, trim: true, maxlength: 3000 },
         price: { type: Number, required: true, min: 0.01 },
         location: { type: String, required: true, trim: true, maxlength: 200 },
+        image: { type: String, trim: true, maxlength: 2048 },
         isActive: { type: Boolean, default: true }
     },
     { timestamps: true }

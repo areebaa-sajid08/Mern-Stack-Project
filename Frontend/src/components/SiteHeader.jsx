@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowUpRight, Bell, Menu, Moon, Sun, X } from "lucide-react";
+import { ArrowUpRight, Bell, Globe, LogOut, Menu, Moon, Sun, X } from "lucide-react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { apiRequest } from "../lib/api.js";
 import { useAuth } from "../context/useAuth.js";
 import { useLanguage } from "../context/useLanguage.js";
 import { useTheme } from "../context/useTheme.js";
 import { subscribeToSocket } from "../lib/socket.js";
+import BrandLogo from "./BrandLogo.jsx";
 import NotificationsMenu from "./NotificationsMenu.jsx";
 
 const workspacePaths = {
@@ -101,108 +102,222 @@ export default function SiteHeader() {
     }
 
     const workspaceLink = user ? workspacePaths[user.role]?.[0] : null;
+    const navLinkClass = ({ isActive }) =>
+        `inline-flex min-h-11 items-center rounded-lg px-3 py-2 text-sm font-semibold transition lg:min-h-9 lg:py-1.5 ${
+            isActive
+                ? "bg-brand-soft text-brand"
+                : "text-ink-secondary hover:bg-[var(--bg-subtle)] hover:text-ink"
+        }`;
 
     return (
         <>
-        <header className="sticky top-0 z-30 min-h-16 border-b border-[#e6e9e1]/90 bg-[#fbfaf6]/95 backdrop-blur-xl lg:min-h-[4.5rem]">
-            <div className="relative mx-auto flex min-h-16 w-full max-w-[1264px] items-center justify-between px-4 sm:px-6 lg:min-h-[4.5rem] lg:px-8">
-                <Link to="/" className="flex min-w-0 items-center gap-1 font-display text-lg font-extrabold tracking-[-1px] text-brand-dark sm:gap-2 sm:text-[21px]" aria-label="Sahulat home">
-                    <span className="grid size-7 flex-none place-items-center rounded-[10px_10px_10px_3px] bg-accent-soft font-display text-[22px] leading-none sm:size-8">s</span>
-                    <span>Sahulat<span className="text-accent">.</span></span>
-                </Link>
+            <header className="sticky top-0 z-30 min-h-[var(--site-header-height)] border-b border-line bg-[var(--bg-canvas)]/90 backdrop-blur-xl">
+                <div className="relative mx-auto flex min-h-[var(--site-header-height)] w-full max-w-[1280px] items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
+                    <Link to="/" className="flex min-w-0 items-center" aria-label="Sahulat home">
+                        <BrandLogo />
+                    </Link>
 
-                <nav
-                    id="primary-navigation"
-                    className={`absolute inset-x-0 top-full z-40 grid overflow-y-auto overscroll-contain border-b border-[#e6e9e1] bg-[#fbfaf6] px-4 pb-4 shadow-lg transition-[max-height,opacity,visibility] duration-200 sm:px-6 lg:pointer-events-auto lg:visible lg:static lg:flex lg:max-h-none lg:items-center lg:gap-6 lg:overflow-visible lg:border-0 lg:bg-transparent lg:px-0 lg:pb-0 lg:opacity-100 lg:shadow-none xl:gap-9 ${menuOpen ? "visible max-h-[calc(100dvh-var(--site-header-height))] opacity-100" : "invisible pointer-events-none max-h-0 opacity-0 lg:pointer-events-auto lg:visible lg:opacity-100"}`}
-                >
-                    <NavLink to="/" onClick={() => setMenuOpen(false)} className={({ isActive }) => `inline-flex min-h-11 items-center py-2 text-sm font-semibold transition-colors lg:min-h-0 lg:py-0 ${isActive ? "text-brand" : "text-[#65716a] hover:text-brand"}`}>{t("explore")}</NavLink>
-                    <a href="/#how-it-works" onClick={() => setMenuOpen(false)} className="inline-flex min-h-11 items-center py-2 text-sm font-semibold text-[#65716a] transition-colors hover:text-brand lg:min-h-0 lg:py-0">{t("howItWorks")}</a>
-                    {user && workspaceLink && (
-                        <NavLink to={workspaceLink} onClick={() => setMenuOpen(false)} className={({ isActive }) => `inline-flex min-h-11 items-center py-2 text-sm font-semibold transition-colors lg:min-h-0 lg:py-0 ${isActive ? "text-brand" : "text-[#65716a] hover:text-brand"}`}>
-                            {user.role === "provider" ? t("myWorkspace") : user.role === "admin" ? t("admin") : t("myBookings")}
+                    <nav
+                        id="primary-navigation"
+                        className={`absolute inset-x-0 top-full z-40 grid gap-1 overflow-y-auto overscroll-contain border-b border-line bg-[var(--bg-surface)] px-4 py-3 shadow-[var(--shadow-elevated)] transition-[max-height,opacity,visibility] duration-200 sm:px-6 lg:pointer-events-auto lg:visible lg:static lg:flex lg:max-h-none lg:items-center lg:gap-1 lg:overflow-visible lg:border-0 lg:bg-transparent lg:p-0 lg:opacity-100 lg:shadow-none ${
+                            menuOpen
+                                ? "visible max-h-[calc(100dvh-var(--site-header-height))] opacity-100"
+                                : "invisible pointer-events-none max-h-0 opacity-0 lg:pointer-events-auto lg:visible lg:opacity-100"
+                        }`}
+                    >
+                        <NavLink to="/" onClick={() => setMenuOpen(false)} className={navLinkClass}>
+                            {t("explore")}
                         </NavLink>
-                    )}
-                    {user?.role === "customer" && <NavLink to="/wallet" onClick={() => setMenuOpen(false)} className={({ isActive }) => `inline-flex min-h-11 items-center py-2 text-sm font-semibold transition-colors lg:min-h-0 lg:py-0 ${isActive ? "text-brand" : "text-[#65716a] hover:text-brand"}`}>{t("wallet")}</NavLink>}
-                    {!user && <Link to="/login" onClick={() => setMenuOpen(false)} className="inline-flex min-h-11 items-center py-2 text-sm font-semibold text-[#65716a] hover:text-brand lg:hidden">{t("signIn")}</Link>}
-                    {!user && <Link to="/login?mode=register" onClick={() => setMenuOpen(false)} className="inline-flex min-h-11 items-center py-2 text-sm font-semibold text-brand hover:text-brand-hover lg:hidden">{t("getStarted")}</Link>}
-                    <button
-                        type="button"
-                        className="inline-flex min-h-11 items-center gap-2 border-t border-[#e6e9e1] pt-3 text-left text-sm font-semibold text-brand lg:hidden"
-                        onClick={() => setLanguage(language === "en" ? "ur" : "en")}
-                        aria-label={t("switchLanguage")}
-                    >
-                        {language === "en" ? "اردو" : "English"}
-                    </button>
-                    {user && <button type="button" className="inline-flex min-h-11 items-center py-2 text-left text-sm font-bold text-[#a45b4b] lg:hidden" onClick={handleSignOut}>{t("signOut")}</button>}
-                </nav>
-
-                <div className="flex flex-none items-center gap-0 lg:gap-2 xl:gap-4">
-                    <button
-                        type="button"
-                        className="grid size-11 flex-none place-items-center rounded-lg border border-[#e6e9e2] bg-white text-brand hover:bg-[#f4f8f2]"
-                        onClick={() => setTheme(theme === "light" ? "dark" : "light")}
-                        aria-label={t(theme === "light" ? "switchToDark" : "switchToLight")}
-                        title={t(theme === "light" ? "switchToDark" : "switchToLight")}
-                        aria-pressed={theme === "dark"}
-                    >
-                        {theme === "light" ? <Moon size={17} /> : <Sun size={17} />}
-                    </button>
-                    <button
-                        type="button"
-                        className="hidden min-h-11 flex-none rounded-lg border border-[#e6e9e2] bg-white px-2.5 text-xs font-bold text-brand hover:bg-[#f4f8f2] lg:inline-flex lg:items-center"
-                        onClick={() => setLanguage(language === "en" ? "ur" : "en")}
-                        aria-label={t("switchLanguage")}
-                        title={t("switchLanguage")}
-                    >
-                        {language === "en" ? "اردو" : "English"}
-                    </button>
-                    {user ? (
-                        <>
-                            <div className="relative">
+                        <a
+                            href="/#how-it-works"
+                            onClick={() => setMenuOpen(false)}
+                            className="inline-flex min-h-11 items-center rounded-lg px-3 py-2 text-sm font-semibold text-ink-secondary transition hover:bg-[var(--bg-subtle)] hover:text-ink lg:min-h-9 lg:py-1.5"
+                        >
+                            {t("howItWorks")}
+                        </a>
+                        {user && workspaceLink && (
+                            <NavLink to={workspaceLink} onClick={() => setMenuOpen(false)} className={navLinkClass}>
+                                {user.role === "provider" ? t("myWorkspace") : user.role === "admin" ? t("admin") : t("myBookings")}
+                            </NavLink>
+                        )}
+                        {user?.role === "customer" && (
+                            <NavLink to="/wallet" onClick={() => setMenuOpen(false)} className={navLinkClass}>
+                                {t("wallet")}
+                            </NavLink>
+                        )}
+                        {user?.role === "admin" && (
+                            <NavLink to="/bookings" onClick={() => setMenuOpen(false)} className={navLinkClass}>
+                                {t("myBookings")}
+                            </NavLink>
+                        )}
+                        {!user && (
+                            <Link
+                                to="/login"
+                                onClick={() => setMenuOpen(false)}
+                                className="inline-flex min-h-11 items-center rounded-lg px-3 py-2 text-sm font-semibold text-ink-secondary hover:text-brand lg:hidden"
+                            >
+                                {t("signIn")}
+                            </Link>
+                        )}
+                        {!user && (
+                            <Link
+                                to="/login?mode=register"
+                                onClick={() => setMenuOpen(false)}
+                                className="inline-flex min-h-11 items-center rounded-lg px-3 py-2 text-sm font-bold text-brand lg:hidden"
+                            >
+                                {t("getStarted")}
+                            </Link>
+                        )}
+                        <div className="mt-1 flex items-center justify-between border-t border-line pt-2 lg:hidden">
+                            <button
+                                type="button"
+                                className="inline-flex min-h-11 items-center gap-2 rounded-lg px-3 text-sm font-semibold text-brand"
+                                onClick={() => setLanguage(language === "en" ? "ur" : "en")}
+                                aria-label={t("switchLanguage")}
+                            >
+                                <Globe size={16} />
+                                {language === "en" ? "اردو" : "English"}
+                            </button>
+                            {user && (
                                 <button
-                                    className="relative grid size-11 flex-none place-items-center rounded-full border border-[#e6e9e2] bg-white text-[#42534a] hover:bg-[#f4f8f2]"
-                                    aria-label={notificationError ? `${t("notifications")} unavailable` : t("notifications")}
-                                    title={notificationError || t("notifications")}
-                                    aria-expanded={notificationsOpen}
-                                    onClick={() => setNotificationsOpen(open => !open)}
+                                    type="button"
+                                    className="inline-flex min-h-11 items-center gap-1.5 rounded-lg px-3 text-sm font-semibold text-[#b93829] dark:text-[#f38b7d]"
+                                    onClick={handleSignOut}
                                 >
-                                    <Bell size={19} />
-                                    {unreadCount > 0 && <span className="absolute -right-0.5 -top-0.5 grid min-h-[17px] min-w-[17px] place-items-center rounded-full border-2 border-[#fbfaf6] bg-accent-deep px-1 text-xs font-bold leading-none text-white">{unreadCount > 9 ? "9+" : unreadCount}</span>}
+                                    <LogOut size={16} />
+                                    {t("signOut")}
                                 </button>
-                                {notificationsOpen && <NotificationsMenu onClose={() => setNotificationsOpen(false)} />}
-                            </div>
-                            <Link to={workspaceLink || "/"} aria-label={user.name || t("myWorkspace")} className="flex size-11 flex-none items-center justify-center gap-2 rounded-full border border-[#e8eae4] bg-white sm:w-auto sm:justify-start sm:py-[3px] sm:pl-[3px] sm:pr-2">
-                                <span className="grid size-[29px] place-items-center rounded-full bg-[#dcebcf] text-xs font-bold text-[#174537]">{user.name?.slice(0, 1).toUpperCase()}</span>
-                                <span className="hidden max-w-[100px] truncate text-xs font-bold text-[#394840] lg:block">{user.name?.split(" ")[0]}</span>
-                            </Link>
-                            <button type="button" className="hidden min-h-11 text-sm font-bold text-brand hover:text-brand lg:block" onClick={handleSignOut}>{t("signOut")}</button>
-                        </>
-                    ) : (
-                        <>
-                            <Link to="/login" className="hidden min-h-11 items-center text-sm font-bold text-brand hover:text-brand lg:inline-flex">{t("signIn")}</Link>
-                            <Link to="/login?mode=register" aria-label={t("getStarted")} className="hidden min-h-11 items-center justify-center gap-2 rounded-lg bg-brand-dark px-3 text-sm font-bold text-white transition hover:bg-brand-hover lg:inline-flex">
-                                <span className="hidden sm:inline">{t("getStarted")}</span> <ArrowUpRight size={16} />
-                            </Link>
-                        </>
-                    )}
-                    <button type="button" className="grid size-11 flex-none place-items-center rounded-full border border-[#e6e9e2] bg-white text-[#42534a] lg:hidden" onClick={() => setMenuOpen(open => !open)} aria-label="Toggle navigation" aria-expanded={menuOpen} aria-controls="primary-navigation">
-                        {menuOpen ? <X size={21} /> : <Menu size={21} />}
+                            )}
+                        </div>
+                    </nav>
+
+                    <div className="flex flex-none items-center gap-2">
+                        <button
+                            type="button"
+                            className="grid size-10 flex-none place-items-center rounded-xl border border-line bg-[var(--bg-surface)] text-ink-secondary transition hover:border-line-strong hover:text-ink"
+                            onClick={() => setTheme(theme === "light" ? "dark" : "light")}
+                            aria-label={t(theme === "light" ? "switchToDark" : "switchToLight")}
+                            title={t(theme === "light" ? "switchToDark" : "switchToLight")}
+                            aria-pressed={theme === "dark"}
+                        >
+                            {theme === "light" ? <Moon size={17} /> : <Sun size={17} />}
+                        </button>
+                        <button
+                            type="button"
+                            className="hidden min-h-10 flex-none items-center gap-1.5 rounded-xl border border-line bg-[var(--bg-surface)] px-3 text-xs font-bold text-ink-secondary transition hover:border-line-strong hover:text-ink lg:inline-flex"
+                            onClick={() => setLanguage(language === "en" ? "ur" : "en")}
+                            aria-label={t("switchLanguage")}
+                            title={t("switchLanguage")}
+                        >
+                            <Globe size={14} className="text-brand" />
+                            {language === "en" ? "اردو" : "English"}
+                        </button>
+
+                        {user ? (
+                            <>
+                                <div className="relative">
+                                    <button
+                                        type="button"
+                                        className="relative grid size-10 flex-none place-items-center rounded-xl border border-line bg-[var(--bg-surface)] text-ink-secondary transition hover:border-line-strong hover:text-ink"
+                                        aria-label={notificationError ? `${t("notifications")} unavailable` : t("notifications")}
+                                        title={notificationError || t("notifications")}
+                                        aria-expanded={notificationsOpen}
+                                        onClick={() => setNotificationsOpen(open => !open)}
+                                    >
+                                        <Bell size={18} />
+                                        {unreadCount > 0 && (
+                                            <span className="absolute -end-1 -top-1 grid min-h-[18px] min-w-[18px] place-items-center rounded-full border-2 border-[var(--bg-canvas)] bg-accent px-1 text-[10px] font-bold leading-none text-white tabular-nums">
+                                                {unreadCount > 9 ? "9+" : unreadCount}
+                                            </span>
+                                        )}
+                                    </button>
+                                    {notificationsOpen && (
+                                        <NotificationsMenu
+                                            onClose={() => setNotificationsOpen(false)}
+                                            onUnreadCountChange={setUnreadCount}
+                                        />
+                                    )}
+                                </div>
+
+                                <Link
+                                    to={workspaceLink || "/"}
+                                    aria-label={user.name || t("myWorkspace")}
+                                    className="flex h-10 flex-none items-center gap-2 rounded-xl border border-line bg-[var(--bg-surface)] p-1.5 transition hover:border-line-strong sm:pe-3"
+                                >
+                                    <span className="grid size-7 place-items-center rounded-lg bg-brand text-xs font-bold text-white">
+                                        {user.name?.slice(0, 1).toUpperCase()}
+                                    </span>
+                                    <span className="hidden max-w-[100px] truncate text-xs font-semibold text-ink sm:block">
+                                        {user.name?.split(" ")[0]}
+                                    </span>
+                                    <span className="hidden rounded-md bg-[var(--bg-subtle)] px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-ink-muted xl:inline-block">
+                                        {user.role}
+                                    </span>
+                                </Link>
+
+                                <button
+                                    type="button"
+                                    className="hidden min-h-10 items-center gap-1.5 rounded-xl px-3 text-xs font-semibold text-ink-secondary transition hover:bg-[var(--bg-subtle)] hover:text-ink lg:inline-flex"
+                                    onClick={handleSignOut}
+                                >
+                                    <LogOut size={15} />
+                                    {t("signOut")}
+                                </button>
+                            </>
+                        ) : (
+                            <>
+                                <Link
+                                    to="/login"
+                                    className="hidden min-h-10 items-center rounded-xl px-3.5 text-sm font-semibold text-ink-secondary transition hover:text-ink lg:inline-flex"
+                                >
+                                    {t("signIn")}
+                                </Link>
+                                <Link
+                                    to="/login?mode=register"
+                                    aria-label={t("getStarted")}
+                                    className="hidden min-h-10 items-center justify-center gap-1.5 rounded-xl bg-brand px-4 text-sm font-semibold text-white shadow-sm transition hover:bg-brand-hover lg:inline-flex"
+                                >
+                                    <span>{t("getStarted")}</span>
+                                    <ArrowUpRight size={16} />
+                                </Link>
+                            </>
+                        )}
+
+                        <button
+                            type="button"
+                            className="grid size-10 flex-none place-items-center rounded-xl border border-line bg-[var(--bg-surface)] text-ink-secondary lg:hidden"
+                            onClick={() => setMenuOpen(open => !open)}
+                            aria-label="Toggle navigation"
+                            aria-expanded={menuOpen}
+                            aria-controls="primary-navigation"
+                        >
+                            {menuOpen ? <X size={20} /> : <Menu size={20} />}
+                        </button>
+                    </div>
+                </div>
+            </header>
+
+            {liveNotification && (
+                <div
+                    className="fixed inset-x-4 top-[calc(var(--site-header-height)+.75rem)] z-[70] mx-auto flex w-full max-w-[370px] items-start gap-3 rounded-2xl border border-line bg-[var(--bg-surface)] p-4 shadow-[var(--shadow-elevated)]"
+                    role="status"
+                    aria-live="polite"
+                >
+                    <span className="mt-1.5 size-2.5 flex-none rounded-full bg-accent ring-4 ring-accent/20" />
+                    <div className="min-w-0 flex-1">
+                        <strong className="block text-xs font-bold text-ink">{liveNotification.title || t("newNotification")}</strong>
+                        <p className="mb-0 mt-1 text-xs leading-relaxed text-ink-secondary">{liveNotification.message}</p>
+                    </div>
+                    <button
+                        type="button"
+                        className="grid size-7 flex-none place-items-center rounded-lg text-ink-muted hover:bg-[var(--bg-subtle)] hover:text-ink"
+                        onClick={() => setLiveNotification(null)}
+                        aria-label={t("closeNotifications")}
+                    >
+                        <X size={15} />
                     </button>
                 </div>
-            </div>
-        </header>
-        {liveNotification && (
-            <div className="fixed inset-x-4 top-[calc(var(--site-header-height)+.75rem)] z-[70] mx-auto flex w-full max-w-[360px] items-start gap-3 rounded-xl border border-[#dce8d9] bg-white p-4 shadow-[0_16px_45px_rgba(27,45,35,.18)]" role="status" aria-live="polite">
-                <span className="mt-1 size-2 flex-none rounded-full bg-accent" />
-                <div className="min-w-0 flex-1">
-                    <strong className="text-xs text-[#2e4035]">{liveNotification.title || t("newNotification")}</strong>
-                    <p className="mb-0 mt-1 text-xs leading-relaxed text-[#7b877f]">{liveNotification.message}</p>
-                </div>
-                <button className="grid size-7 flex-none place-items-center rounded-full text-[#718078] hover:bg-[#f4f8f2]" onClick={() => setLiveNotification(null)} aria-label={t("closeNotifications")}>
-                    <X size={15} />
-                </button>
-            </div>
-        )}
+            )}
         </>
     );
 }

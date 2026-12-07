@@ -2,6 +2,7 @@ import mongoose from "mongoose";
 import userModel from "../models/users.model.js";
 import serviceModel from "../models/services.model.js";
 import { createUserNotification } from "../services/sahulat-notifications.service.js";
+import { getRatingMapByField } from "./sahulat-reviews.controller.js";
 import uploadFile from "../../services/storage.service.js";
 
 export async function listProviders(_req, res) {
@@ -10,11 +11,13 @@ export async function listProviders(_req, res) {
         isActive: true,
         "providerProfile.verificationStatus": "verified"
     }).select("name profileImage phone address providerProfile.bio providerProfile.verifiedAt").lean();
+    const ratings = await getRatingMapByField("provider", providers.map(provider => provider._id.toString()));
     const results = await Promise.all(providers.map(async provider => ({
         ...provider,
+        ratingSummary: ratings.get(provider._id.toString()) || { averageRating: 0, totalReviews: 0 },
         services: await serviceModel.find({ provider: provider._id, isActive: true })
             .populate("category", "name slug")
-            .select("title description price location category")
+            .select("title description price location category image")
             .lean()
     })));
     return res.json({ success: true, data: results });
@@ -29,13 +32,23 @@ export async function getProvider(req, res) {
         role: "provider",
         isActive: true,
         "providerProfile.verificationStatus": "verified"
-    }).select("name profileImage phone address providerProfile.bio providerProfile.verifiedAt").lean();
+    }).select("name profileImage phone address providerProfile.bio providerProfile.verifiedAt providerProfile.verificationStatus").lean();
     if (!provider) return res.status(404).json({ success: false, message: "Provider not found" });
-    const services = await serviceModel.find({ provider: provider._id, isActive: true })
-        .populate("category", "name slug")
-        .select("title description price location category")
-        .lean();
-    return res.json({ success: true, data: { ...provider, services } });
+    const [services, ratings] = await Promise.all([
+        serviceModel.find({ provider: provider._id, isActive: true })
+            .populate("category", "name slug")
+            .select("title description price location category image")
+            .lean(),
+        getRatingMapByField("provider", [provider._id.toString()])
+    ]);
+    return res.json({
+        success: true,
+        data: {
+            ...provider,
+            ratingSummary: ratings.get(provider._id.toString()) || { averageRating: 0, totalReviews: 0 },
+            services
+        }
+    });
 }
 
 export async function updateProviderProfile(req, res) {

@@ -62,10 +62,11 @@ Other useful commands:
 npm run seed                 # Upsert the standard service categories
 npm run seed:admin           # Create the configured first administrator
 npm run backfill:booking-fields  # One-time snapshot migration for existing bookings
+npm run backfill:public-tracking-tokens  # Assign public tracking tokens to existing bookings
 npm test
 ```
 
-The demo seed is safe to rerun: users, categories, services, bookings, wallet, and payment are upserted. It refuses to run with `NODE_ENV=production`; use it only with a development/demo database. The backfill command is separate and should be run once when upgrading existing data; it derives missing booking snapshots from each booking's currently linked service.
+The demo seed is safe to rerun: users, categories, services, bookings, wallet, and payment are upserted. It refuses to run with `NODE_ENV=production`; use it only with a development/demo database. The backfill commands are separate and safe to rerun; the booking-fields command derives missing snapshots from each booking's currently linked service, and the tracking-token command assigns tokens only to bookings that do not already have one.
 
 ### Frontend
 
@@ -111,6 +112,7 @@ All application endpoints are under `/api/v1`. Authentication uses an HTTP-only 
 | `POST` | `/auth/logout` | Public |
 | `GET` | `/auth/me` | Signed in |
 | `GET` | `/categories` | Public |
+| `GET` | `/track/:token` | Public; limited booking status details; 60 requests per IP per 15 minutes |
 | `POST` | `/categories` | Admin |
 | `GET` | `/services` | Public; supports `category`, `provider`, `search` |
 | `GET` | `/services/:id` | Public |
@@ -126,7 +128,7 @@ All application endpoints are under `/api/v1`. Authentication uses an HTTP-only 
 | `POST` | `/bookings` | Customer |
 | `GET` | `/bookings/:id` | Booking customer/provider or admin |
 | `GET` | `/bookings/:id/receipt` | Booking customer/provider or admin; paid/refunded bookings |
-| `PATCH` | `/bookings/:id/status` | Customer, provider, or admin; transition and ownership rules apply |
+| `PATCH` | `/bookings/:id/status` | Customer, provider, or admin; transition and ownership rules apply; providers can complete only on the booking date (Asia/Karachi) |
 | `GET` | `/bookings/admin/all` | Admin; `status`, `provider`, `category`, `area`, `q`, `from`, `to`, `page`, `limit` |
 | `GET` | `/wallet` | Customer |
 | `POST` | `/wallet/topup` | Customer; simulated PKR 100–50,000 top-up; requires `Idempotency-Key` |
@@ -163,8 +165,9 @@ See [architecture.md](./docs/architecture.md) for request flow, rooms, and the l
 ## Deployment
 
 - **Backend:** deploy to Railway or Render using a persistent Node.js service. The API and Socket.IO share the same HTTP server; do not deploy this backend as a Vercel serverless function. Configure MongoDB, `JWT_SECRET`, `CORS_ORIGINS`, and `IMAGEKIT_PRIVATE_KEY` in the host's environment.
-- **Frontend:** deploy the Vite app to Vercel. Set `VITE_API_URL` to the deployed backend's `/api/v1` URL and add the exact frontend origin to backend `CORS_ORIGINS`.
+- **Frontend:** deploy the Vite app to Vercel. Set `VITE_API_URL` in the Vercel project's Environment Variables to `https://enthusiastic-celebration-production-ebd3d082.up.railway.app/api/v1`, then redeploy. Never set this to `localhost`; from a visitor's browser, localhost means that visitor's own device. The backend allows `https://mern-stack-project-jjbf.vercel.app` for HTTP and Socket.IO CORS.
 - Configure MongoDB Atlas (or another replica-set deployment) for wallet transactions. Ensure the backend host supports WebSocket connections and forwards its assigned `PORT`.
+- Receipt tracking QR codes are rendered as SVG using [`qrcode.react`](https://www.npmjs.com/package/qrcode.react).
 
 ## AI tools used
 

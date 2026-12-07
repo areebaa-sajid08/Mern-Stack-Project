@@ -7,8 +7,10 @@ import AdminWorkspacePage from "./pages/AdminWorkspacePage.jsx";
 import AuthPage from "./pages/AuthPage.jsx";
 import BookingsPage from "./pages/BookingsPage.jsx";
 import MarketplacePage from "./pages/MarketplacePage.jsx";
+import ProviderProfilePage from "./pages/ProviderProfilePage.jsx";
 import ProviderWorkspacePage from "./pages/ProviderWorkspacePage.jsx";
 import ReceiptPage from "./pages/ReceiptPage.jsx";
+import TrackingPage from "./pages/TrackingPage.jsx";
 import WalletPage from "./pages/WalletPage.jsx";
 import { loadGsap } from "./lib/gsap.js";
 import { LanguageProvider } from "./context/LanguageContext.jsx";
@@ -57,8 +59,10 @@ function AppRoutes() {
         <Routes>
             <Route element={<AppLayout />}>
                 <Route path="/" element={<MarketplacePage />} />
+                <Route path="/providers/:id" element={<ProviderProfilePage />} />
                 <Route path="/bookings" element={<ProtectedRoute roles={["customer", "provider", "admin"]}><BookingsPage /></ProtectedRoute>} />
                 <Route path="/bookings/:id/receipt" element={<ProtectedRoute roles={["customer", "provider", "admin"]}><ReceiptPage /></ProtectedRoute>} />
+                <Route path="/track/:token" element={<TrackingPage />} />
                 <Route path="/wallet" element={<ProtectedRoute roles={["customer"]}><WalletPage /></ProtectedRoute>} />
                 <Route path="/provider" element={<ProtectedRoute roles={["provider"]}><ProviderWorkspacePage /></ProtectedRoute>} />
                 <Route path="/admin" element={<ProtectedRoute roles={["admin"]}><AdminWorkspacePage /></ProtectedRoute>} />

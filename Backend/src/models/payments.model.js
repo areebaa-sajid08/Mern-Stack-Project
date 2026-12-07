@@ -27,4 +27,17 @@ paymentSchema.index(
     }
 );
 
-export default mongoose.model("Payment", paymentSchema);
+const paymentModel = mongoose.model("Payment", paymentSchema);
+
+export async function ensurePaymentIndexes() {
+    const indexes = await paymentModel.collection.indexes();
+    const staleBookingIndex = indexes.find(
+        index => index.name === "booking_1" && index.partialFilterExpression?.type !== "booking_payment"
+    );
+    if (staleBookingIndex) {
+        await paymentModel.collection.dropIndex("booking_1");
+        await paymentModel.createIndexes();
+    }
+}
+
+export default paymentModel;

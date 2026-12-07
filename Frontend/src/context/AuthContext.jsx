@@ -3,19 +3,46 @@ import AuthContext from "./auth-context.js";
 import { apiRequest } from "../lib/api.js";
 import { disconnectSocket } from "../lib/socket.js";
 
+const TOKEN_STORAGE_KEY = "sahulat-session-token";
+
+function readStoredToken() {
+    try {
+        return sessionStorage.getItem(TOKEN_STORAGE_KEY) || null;
+    } catch {
+        return null;
+    }
+}
+
+function writeStoredToken(nextToken) {
+    try {
+        if (nextToken) {
+            sessionStorage.setItem(TOKEN_STORAGE_KEY, nextToken);
+        } else {
+            sessionStorage.removeItem(TOKEN_STORAGE_KEY);
+        }
+    } catch {
+        // Ignore storage errors in restricted browsing contexts.
+    }
+}
+
 export function AuthProvider({ children }) {
     const [user, setUser] = useState(null);
-    const [token, setToken] = useState(null);
+    const [token, setToken] = useState(() => readStoredToken());
     const [loading, setLoading] = useState(true);
 
     useEffect(() => {
         let active = true;
-        apiRequest("/auth/me")
+        const storedToken = readStoredToken();
+        apiRequest("/auth/me", storedToken ? { token: storedToken } : {})
             .then(result => {
                 if (active) setUser(result.user);
             })
             .catch(() => {
-                if (active) setUser(null);
+                if (active) {
+                    writeStoredToken(null);
+                    setToken(null);
+                    setUser(null);
+                }
             })
             .finally(() => {
                 if (active) setLoading(false);
@@ -34,6 +61,7 @@ export function AuthProvider({ children }) {
                 method: "POST",
                 body: JSON.stringify(credentials)
             });
+            writeStoredToken(result.token);
             setToken(result.token);
             setUser(result.user);
             return result.user;
@@ -43,6 +71,7 @@ export function AuthProvider({ children }) {
                 method: "POST",
                 body: JSON.stringify(details)
             });
+            writeStoredToken(result.token);
             setToken(result.token);
             setUser(result.user);
             return result.user;
@@ -52,6 +81,7 @@ export function AuthProvider({ children }) {
             try {
                 await apiRequest("/auth/logout", { method: "POST", token });
             } finally {
+                writeStoredToken(null);
                 setToken(null);
                 setUser(null);
             }

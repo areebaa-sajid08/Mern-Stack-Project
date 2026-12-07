@@ -2,9 +2,12 @@ import mongoose from "mongoose";
 import bookingCounterModel from "../models/booking-counter.model.js";
 import bookingModel from "../models/bookings.model.js";
 import paymentModel from "../models/payments.model.js";
+import providerAvailabilityModel from "../models/provider-availability.model.js";
+import reviewModel from "../models/reviews.model.js";
 import serviceModel from "../models/services.model.js";
 import userModel from "../models/users.model.js";
 import walletModel from "../models/wallets.model.js";
+import { hasBookingSlotConflict, isSlotAllowedByCalendar } from "./sahulat-availability.controller.js";
 import { createUserNotification } from "../services/sahulat-notifications.service.js";
 import { emitToUser, emitToUsers } from "../sockets/index.js";
 
@@ -26,10 +29,15 @@ function populateBooking(query) {
 }
 
 export async function createBooking(req, res) {
-    const { serviceId, scheduledAt, address, notes } = req.body || {};
+    const { serviceId, scheduledAt, address, notes, slotDate, slotTime } = req.body || {};
     if (!mongoose.isValidObjectId(serviceId)) {
         return res.status(400).json({ success: false, message: "Valid serviceId is required" });
     }
+    const trimmedAddress = typeof address === "string" ? address.trim() : "";
+    if (!trimmedAddress) {
+        return res.status(400).json({ success: false, message: "Service address is required" });
+    }
+    const trimmedNotes = typeof notes === "string" ? notes.trim() : undefined;
     const date = new Date(scheduledAt);
     if (!scheduledAt || Number.isNaN(date.getTime()) || date <= new Date()) {
         return res.status(400).json({ success: false, message: "scheduledAt must be a future date" });
@@ -44,6 +52,33 @@ export async function createBooking(req, res) {
     if (!service.category) {
         return res.status(409).json({ success: false, message: "The service category is unavailable" });
     }
+
+    const conflictWindowStart = new Date(date.getTime() - 59 * 60 * 1000);
+    const conflictWindowEnd = new Date(date.getTime() + 59 * 60 * 1000);
+    const [nearbyBookings, availabilityDoc] = await Promise.all([
+        bookingModel.find({
+            provider: service.provider.id,
+            status: { $in: ["pending", "confirmed", "on_the_way", "in_progress"] },
+            scheduledAt: { $gte: conflictWindowStart, $lte: conflictWindowEnd }
+        }).select("scheduledAt").lean(),
+        slotDate && /^\d{4}-\d{2}-\d{2}$/.test(slotDate)
+            ? providerAvailabilityModel.findOne({ provider: service.provider.id, date: slotDate }).lean()
+            : Promise.resolve(null)
+    ]);
+    if (hasBookingSlotConflict(nearbyBookings.map(item => item.scheduledAt), date)) {
+        return res.status(409).json({
+            success: false,
+            code: "SLOT_CONFLICT",
+            message: "This provider already has an active booking in this time slot. Please choose another time."
+        });
+    }
+    if (availabilityDoc && slotTime && !isSlotAllowedByCalendar(availabilityDoc, slotTime)) {
+        return res.status(409).json({
+            success: false,
+            code: "SLOT_UNAVAILABLE",
+            message: "The provider is not available at the selected slot on this date."
+        });
+    }
     const bookingNumber = await nextBookingNumber();
     const booking = await bookingModel.create({
         bookingNumber,
@@ -51,8 +86,8 @@ export async function createBooking(req, res) {
         provider: service.provider.id,
         service: service.id,
         scheduledAt: date,
-        address,
-        notes,
+        address: trimmedAddress,
+        notes: trimmedNotes,
         categorySlug: service.category.slug,
         categoryName: service.category.name,
         area: service.location,
@@ -82,7 +117,18 @@ export async function listBookings(req, res) {
         populateBooking(bookingModel.find(filter).sort({ createdAt: -1 }).skip((page - 1) * limit).limit(limit)).lean(),
         bookingModel.countDocuments(filter)
     ]);
-    return res.json({ success: true, data: { bookings, pagination: { page, limit, total } } });
+    let enrichedBookings = bookings;
+    if (mongoose.connection.readyState === 1 && bookings.length) {
+        const reviews = await reviewModel.find({ booking: { $in: bookings.map(b => b._id) } })
+            .select("booking rating comment createdAt")
+            .lean();
+        const reviewMap = new Map(reviews.map(review => [review.booking.toString(), review]));
+        enrichedBookings = bookings.map(booking => ({
+            ...booking,
+            review: reviewMap.get(booking._id.toString()) || null
+        }));
+    }
+    return res.json({ success: true, data: { bookings: enrichedBookings, pagination: { page, limit, total } } });
 }
 
 export async function getBooking(req, res) {
@@ -94,13 +140,17 @@ export async function getBooking(req, res) {
     if (req.user.role === "provider") filter.provider = req.user.id;
     const booking = await populateBooking(bookingModel.findOne(filter)).lean();
     if (!booking) return res.status(404).json({ success: false, message: "Booking not found" });
-    return res.json({ success: true, data: booking });
+    const review = mongoose.connection.readyState === 1
+        ? await reviewModel.findOne({ booking: booking._id }).select("rating comment createdAt").lean()
+        : null;
+    return res.json({ success: true, data: { ...booking, review: review || null } });
 }
 
 export function buildBookingReceiptData(booking, payment, refund) {
     return {
         receiptNumber: payment.transactionId,
         bookingNumber: booking.bookingNumber,
+        ...(booking.publicTrackingToken ? { publicTrackingToken: booking.publicTrackingToken } : {}),
         serviceTitle: booking.service.title,
         category: booking.service.category?.name ?? null,
         providerName: booking.provider.name,
@@ -133,6 +183,7 @@ export async function getBookingReceipt(req, res) {
         return res.status(404).json({ success: false, message: "Booking not found" });
     }
     const booking = await bookingModel.findOne(getBookingReceiptFilter(req.user, req.params.id))
+        .select("+publicTrackingToken")
         .populate({
             path: "service",
             select: "title category",
@@ -236,6 +287,31 @@ const statusLabels = {
     rejected: "Declined"
 };
 
+const pakistanCalendarDate = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Karachi",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit"
+});
+
+function getPakistanDateStamp(value) {
+    const date = value instanceof Date ? value : new Date(value);
+    if (Number.isNaN(date.getTime())) return null;
+    const parts = Object.fromEntries(
+        pakistanCalendarDate.formatToParts(date)
+            .filter(part => part.type !== "literal")
+            .map(part => [part.type, part.value])
+    );
+    return `${parts.year}-${parts.month}-${parts.day}`;
+}
+
+export function canCompleteBookingOnScheduledDate(booking, now = new Date()) {
+    if (!booking?.scheduledAt) return false;
+    const scheduledDate = getPakistanDateStamp(booking.scheduledAt);
+    const currentDate = getPakistanDateStamp(now);
+    return scheduledDate !== null && scheduledDate === currentDate;
+}
+
 export async function updateBookingStatus(req, res) {
     const { status, reason } = req.body || {};
     if (!mongoose.isValidObjectId(req.params.id)) {
@@ -245,6 +321,12 @@ export async function updateBookingStatus(req, res) {
     if (!booking) return res.status(404).json({ success: false, message: "Booking not found" });
     if (!canTransitionBooking(req.user, booking, status)) {
         return res.status(400).json({ success: false, message: "Invalid booking status transition" });
+    }
+    if (req.user.role === "provider" && status === "completed" && !canCompleteBookingOnScheduledDate(booking)) {
+        return res.status(400).json({
+            success: false,
+            message: "A booking can only be marked complete on its scheduled date"
+        });
     }
     if (["cancelled", "rejected"].includes(status) && (typeof reason !== "string" || !reason.trim())) {
         return res.status(400).json({ success: false, message: "A reason is required for cancellation or rejection" });
@@ -311,34 +393,19 @@ export async function updateBookingStatus(req, res) {
         "booking:status",
         buildBookingStatusEvent(data)
     );
-    const recipient = req.user.role === "customer" ? booking.provider : booking.customer;
-    await createUserNotification({
-        recipient,
-        booking: booking.id,
-        type: "booking_status_changed",
-        title: "Booking status updated",
-        message: `Booking ${booking.bookingNumber} is now ${statusLabels[status] || status}${reason ? `: ${reason.trim()}` : "."}`
-    });
+    const recipients = req.user.role === "admin"
+        ? [booking.customer, booking.provider]
+        : [req.user.role === "customer" ? booking.provider : booking.customer];
+    await Promise.all(
+        [...new Set(recipients.filter(Boolean).map(String))].map(recipient =>
+            createUserNotification({
+                recipient,
+                booking: booking.id,
+                type: "booking_status_changed",
+                title: "Booking status updated",
+                message: `Booking ${booking.bookingNumber} is now ${statusLabels[status] || status}${reason ? `: ${reason.trim()}` : "."}`
+            })
+        )
+    );
     return res.json({ success: true, data });
-}
-
-export async function listAdminBookings(req, res) {
-    const filter = {};
-    if (req.query.status) filter.status = req.query.status;
-    if (req.query.provider) {
-        if (!mongoose.isValidObjectId(req.query.provider)) {
-            return res.status(400).json({ success: false, message: "Invalid provider id" });
-        }
-        filter.provider = req.query.provider;
-    }
-    if (req.query.from || req.query.to) {
-        filter.createdAt = {};
-        if (req.query.from) filter.createdAt.$gte = new Date(req.query.from);
-        if (req.query.to) filter.createdAt.$lte = new Date(req.query.to);
-        if (Object.values(filter.createdAt).some(date => Number.isNaN(date.getTime()))) {
-            return res.status(400).json({ success: false, message: "Invalid date filter" });
-        }
-    }
-    const bookings = await populateBooking(bookingModel.find(filter).sort({ createdAt: -1 }).limit(200)).lean();
-    return res.json({ success: true, data: bookings });
 }

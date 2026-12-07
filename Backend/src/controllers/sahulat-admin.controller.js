@@ -121,6 +121,7 @@ export async function getDashboardStats(_req, res) {
         bookings,
         bookingsByStatus,
         paidTotals,
+        refundTotals,
         bookingsByCategory,
         bookingsByArea,
         revenueByCategory
@@ -132,7 +133,21 @@ export async function getDashboardStats(_req, res) {
         bookingModel.countDocuments(),
         bookingModel.aggregate([{ $group: { _id: "$status", count: { $sum: 1 } } }]),
         paymentModel.aggregate([
-            { $match: { type: "booking_payment", status: "completed" } },
+            { $match: { type: "booking_payment", status: { $in: ["completed", "paid"] } } },
+            {
+                $lookup: {
+                    from: bookingModel.collection.name,
+                    localField: "booking",
+                    foreignField: "_id",
+                    as: "booking"
+                }
+            },
+            { $unwind: { path: "$booking", preserveNullAndEmptyArrays: true } },
+            { $match: { "booking.paymentStatus": { $ne: "refunded" } } },
+            { $group: { _id: null, total: { $sum: "$amount" }, count: { $sum: 1 } } }
+        ]),
+        paymentModel.aggregate([
+            { $match: { type: "booking_refund" } },
             { $group: { _id: null, total: { $sum: "$amount" }, count: { $sum: 1 } } }
         ]),
         bookingModel.aggregate([
@@ -163,7 +178,7 @@ export async function getDashboardStats(_req, res) {
             { $sort: { count: -1, area: 1 } }
         ]),
         paymentModel.aggregate([
-            { $match: { type: "booking_payment", status: "completed" } },
+            { $match: { type: "booking_payment", status: { $in: ["completed", "paid"] } } },
             {
                 $lookup: {
                     from: bookingModel.collection.name,
@@ -173,6 +188,7 @@ export async function getDashboardStats(_req, res) {
                 }
             },
             { $unwind: "$booking" },
+            { $match: { "booking.paymentStatus": { $ne: "refunded" } } },
             {
                 $group: {
                     _id: { $ifNull: ["$booking.categorySlug", null] },
@@ -199,9 +215,27 @@ export async function getDashboardStats(_req, res) {
             bookingsByArea,
             revenueByCategory,
             revenue: paidTotals[0]?.total || 0,
-            completedPayments: paidTotals[0]?.count || 0
+            completedPayments: paidTotals[0]?.count || 0,
+            refundedAmount: refundTotals[0]?.total || 0,
+            refundedPayments: refundTotals[0]?.count || 0
         }
     });
+}
+
+export async function listAdminCustomers(req, res) {
+    const queryResult = readQueryString(req.query || {}, "q", 120);
+    if (queryResult.error) return res.status(400).json({ success: false, message: queryResult.error });
+    const filter = { role: "customer", isActive: true };
+    if (queryResult.value) {
+        const pattern = new RegExp(escapeRegex(queryResult.value), "i");
+        filter.$or = [{ name: pattern }, { email: pattern }];
+    }
+    const customers = await userModel.find(filter)
+        .select("_id name email phone address")
+        .sort({ name: 1 })
+        .limit(25)
+        .lean();
+    return res.json({ success: true, data: customers });
 }
 
 export async function listAdminBookings(req, res) {

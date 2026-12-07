@@ -6,10 +6,12 @@ let connectionToken = null;
 
 export function getSharedSocket(token) {
     const authToken = token || null;
+    const url = socketUrl();
+    if (!url) return null;
     if (connection && connectionToken === authToken) return connection;
 
     disconnectSocket();
-    connection = io(socketUrl(), { auth: { token: authToken }, withCredentials: true });
+    connection = io(url, { auth: { token: authToken }, withCredentials: true });
     connectionToken = authToken;
     return connection;
 }

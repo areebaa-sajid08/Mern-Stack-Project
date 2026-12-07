@@ -8,7 +8,8 @@ const app = express();
 const defaultOrigins = [
     "http://localhost:5173",
     "http://127.0.0.1:5173",
-    "https://final-hackathon-practice-q631.vercel.app"
+    "https://final-hackathon-practice-q631.vercel.app",
+    "https://mern-stack-project-jjbf.vercel.app"
 ];
 const allowedOrigins = new Set([
     ...defaultOrigins,
