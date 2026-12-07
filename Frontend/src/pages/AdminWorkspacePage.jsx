@@ -500,7 +500,7 @@ export default function AdminWorkspacePage() {
                                     </div>
                                 </section>
 
-                                <section className="mt-5 grid min-w-0 gap-4 lg:grid-cols-2">
+                                <section className="mt-5 grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
                                     <BreakdownCard
                                         title="Bookings & revenue by category"
                                         items={categoryBreakdown}
@@ -1017,24 +1017,24 @@ function StatCard({ icon: Icon, label, value, tone }) {
 function BreakdownCard({ title, items, labelFor, detailFor }) {
     const maximum = Math.max(1, ...items.map(item => item.count));
     return (
-        <section className="surface-card min-w-0 rounded-2xl p-5 sm:p-6">
-            <h2 className="mb-4 font-display text-base font-bold text-ink">{title}</h2>
+        <section className="surface-card w-full min-w-0 max-w-full overflow-hidden rounded-2xl p-5 sm:p-6">
+            <h2 className="mb-4 break-words font-display text-base font-bold text-ink">{title}</h2>
             {items.length ? (
-                <div className="grid gap-4">
+                <div className="grid w-full min-w-0 max-w-full gap-4">
                     {items.map(item => {
                         const label = labelFor(item);
                         return (
-                            <div key={`${label}-${item.categorySlug || ""}`}>
-                                <div className="mb-1.5 flex flex-col items-start justify-between gap-1 sm:flex-row sm:items-center sm:gap-3">
-                                    <span className="min-w-0 truncate text-xs font-bold text-ink">{label}</span>
-                                    <span className="text-start text-xs text-ink-muted tabular-nums sm:flex-none sm:text-end">
+                            <div className="min-w-0 max-w-full" key={`${label}-${item.categorySlug || ""}`}>
+                                <div className="mb-1.5 flex w-full min-w-0 max-w-full flex-col items-start justify-between gap-1 sm:flex-row sm:items-center sm:gap-3">
+                                    <span className="min-w-0 flex-1 truncate text-xs font-bold text-ink">{label}</span>
+                                    <span className="min-w-0 break-words text-start text-xs text-ink-muted tabular-nums sm:flex-none sm:text-end">
                                         {item.count} bookings{detailFor ? ` · ${detailFor(item)}` : ""}
                                     </span>
                                 </div>
-                                <div className="h-2 overflow-hidden rounded-full bg-[var(--bg-subtle)]">
+                                <div className="h-2 w-full max-w-full overflow-hidden rounded-full bg-[var(--bg-subtle)]">
                                     <span
                                         className="block h-full rounded-full bg-brand transition-all duration-500"
-                                        style={{ width: `${Math.max(4, (item.count / maximum) * 100)}%` }}
+                                        style={{ width: `${Math.min(100, Math.max(4, (item.count / maximum) * 100))}%` }}
                                     />
                                 </div>
                             </div>
