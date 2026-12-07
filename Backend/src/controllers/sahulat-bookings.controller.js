@@ -2,6 +2,7 @@ import mongoose from "mongoose";
 import bookingCounterModel from "../models/booking-counter.model.js";
 import bookingModel from "../models/bookings.model.js";
 import paymentModel from "../models/payments.model.js";
+import messageModel from "../models/messages.model.js";
 import providerAvailabilityModel from "../models/provider-availability.model.js";
 import reviewModel from "../models/reviews.model.js";
 import serviceModel from "../models/services.model.js";
@@ -126,6 +127,23 @@ export async function listBookings(req, res) {
         enrichedBookings = bookings.map(booking => ({
             ...booking,
             review: reviewMap.get(booking._id.toString()) || null
+        }));
+    }
+    if (mongoose.connection.readyState === 1 && bookings.length && ["customer", "provider"].includes(req.user.role)) {
+        const unreadMessages = await messageModel.aggregate([
+            {
+                $match: {
+                    booking: { $in: bookings.map(booking => booking._id) },
+                    sender: { $ne: new mongoose.Types.ObjectId(req.user.id) },
+                    readAt: null
+                }
+            },
+            { $group: { _id: "$booking", count: { $sum: 1 } } }
+        ]);
+        const unreadCountByBooking = new Map(unreadMessages.map(item => [item._id.toString(), item.count]));
+        enrichedBookings = enrichedBookings.map(booking => ({
+            ...booking,
+            unreadMessageCount: unreadCountByBooking.get(booking._id.toString()) || 0
         }));
     }
     return res.json({ success: true, data: { bookings: enrichedBookings, pagination: { page, limit, total } } });

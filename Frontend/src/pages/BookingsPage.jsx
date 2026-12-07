@@ -8,6 +8,7 @@ import {
     FileText,
     History,
     MapPin,
+    MessageCircle,
     RotateCw,
     Star,
     Truck,
@@ -33,6 +34,7 @@ import useScrollReveal from "../hooks/useScrollReveal.js";
 import { subscribeToSocket } from "../lib/socket.js";
 import Modal from "../components/Modal.jsx";
 import WalletTopUpDialog from "../components/WalletTopUpDialog.jsx";
+import BookingChatPanel from "../components/BookingChatPanel.jsx";
 
 const lifecycleSteps = ["pending", "confirmed", "on_the_way", "in_progress", "completed"];
 
@@ -66,6 +68,8 @@ export default function BookingsPage({ embedded = false }) {
     const [reviewRating, setReviewRating] = useState(5);
     const [reviewComment, setReviewComment] = useState("");
     const [submittingReview, setSubmittingReview] = useState(false);
+    const [activeChatBooking, setActiveChatBooking] = useState(null);
+    const activeChatBookingRef = useRef("");
     const toastTimer = useRef(null);
     const highlightTimer = useRef(null);
 
@@ -98,8 +102,10 @@ export default function BookingsPage({ embedded = false }) {
             const result = await apiRequest(`/bookings/${bookingId}`, { token });
             setBookings(current =>
                 current.some(booking => booking._id === bookingId)
-                    ? current.map(booking => (booking._id === bookingId ? result.data : booking))
-                    : [result.data, ...current]
+                    ? current.map(booking => (booking._id === bookingId
+                        ? { ...result.data, unreadMessageCount: booking.unreadMessageCount || 0 }
+                        : booking))
+                    : [{ ...result.data, unreadMessageCount: 0 }, ...current]
             );
         } catch (requestError) {
             setError(requestError.message);
@@ -121,6 +127,22 @@ export default function BookingsPage({ embedded = false }) {
         );
         void refreshBooking(payload.bookingId);
     }, [refreshBooking, showLiveUpdate]);
+
+    const clearBookingUnreadCount = useCallback(bookingId => {
+        setBookings(current => current.map(booking =>
+            booking._id === bookingId ? { ...booking, unreadMessageCount: 0 } : booking
+        ));
+    }, []);
+
+    const closeBookingChat = useCallback(() => {
+        activeChatBookingRef.current = "";
+        setActiveChatBooking(null);
+    }, []);
+
+    const openBookingChat = useCallback(booking => {
+        activeChatBookingRef.current = booking._id;
+        setActiveChatBooking(booking);
+    }, []);
 
     const handleNewBooking = useCallback(payload => {
         if (!payload?.bookingId) return;
@@ -153,10 +175,24 @@ export default function BookingsPage({ embedded = false }) {
         });
         const unsubscribeStatus = subscribeToSocket(token, "booking:status", handleBookingStatus);
         const unsubscribeNew = subscribeToSocket(token, "booking:new", handleNewBooking);
+        const unsubscribeMessages = subscribeToSocket(token, "chat:message", message => {
+            const bookingId = String(message.booking);
+            setBookings(current => current.map(booking => (
+                booking._id === bookingId
+                    ? {
+                        ...booking,
+                        unreadMessageCount: activeChatBookingRef.current === bookingId
+                            ? 0
+                            : (booking.unreadMessageCount || 0) + 1
+                    }
+                    : booking
+            )));
+        });
         return () => {
             unsubscribeConnect();
             unsubscribeStatus();
             unsubscribeNew();
+            unsubscribeMessages();
         };
     }, [user, token, loadBookings, handleBookingStatus, handleNewBooking]);
 
@@ -430,6 +466,14 @@ export default function BookingsPage({ embedded = false }) {
                                 user.role === "customer" &&
                                 booking.paymentStatus === "unpaid" &&
                                 !["cancelled", "rejected"].includes(booking.status);
+                            const canChat = [
+                                "confirmed",
+                                "on_the_way",
+                                "in_progress",
+                                "completed",
+                                "cancelled",
+                                "rejected"
+                            ].includes(booking.status);
                             const currentStepIndex = lifecycleSteps.indexOf(booking.status);
 
                             return (
@@ -565,6 +609,20 @@ export default function BookingsPage({ embedded = false }) {
                                         </div>
 
                                         <div className="mt-4 grid w-full grid-cols-1 gap-2 sm:flex sm:w-full sm:flex-col sm:items-stretch">
+                                            {canChat && (
+                                                <button
+                                                    type="button"
+                                                    className={`${buttonOutline} relative w-full px-3 text-xs`}
+                                                    onClick={() => openBookingChat(booking)}
+                                                >
+                                                    <MessageCircle size={15} /> Chat
+                                                    {booking.unreadMessageCount > 0 && (
+                                                        <span className="ms-auto inline-flex min-w-5 items-center justify-center rounded-full bg-accent px-1.5 py-0.5 text-[10px] font-bold text-white">
+                                                            {booking.unreadMessageCount > 99 ? "99+" : booking.unreadMessageCount}
+                                                        </span>
+                                                    )}
+                                                </button>
+                                            )}
                                             {canRespond && (
                                                 <>
                                                     <button
@@ -787,6 +845,16 @@ export default function BookingsPage({ embedded = false }) {
                     token={token}
                     onClose={() => setTopUpOpen(false)}
                     onSuccess={handleTopUpSuccess}
+                />
+            )}
+            {activeChatBooking && (
+                <BookingChatPanel
+                    key={activeChatBooking._id}
+                    booking={bookings.find(booking => booking._id === activeChatBooking._id) || activeChatBooking}
+                    user={user}
+                    token={token}
+                    onClose={closeBookingChat}
+                    onRead={clearBookingUnreadCount}
                 />
             )}
         </>

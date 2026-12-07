@@ -54,6 +54,10 @@ test("API exposes Sahulat routes and removes the legacy clinic API", async t => 
     assert.equal((await fetch(`${base}/api/admin/stats`)).status, 404);
     assert.equal((await fetch(`${base}/api/v1/admin/stats`)).status, 401);
     assert.equal((await fetch(`${base}/api/v1/bookings/507f1f77bcf86cd799439011/receipt`)).status, 401);
+    const bookingMessagesPath = `${base}/api/v1/bookings/507f1f77bcf86cd799439011/messages`;
+    assert.equal((await fetch(bookingMessagesPath)).status, 401);
+    assert.equal((await fetch(bookingMessagesPath, { method: "POST" })).status, 401);
+    assert.equal((await fetch(`${bookingMessagesPath}/read`, { method: "PATCH" })).status, 401);
     const bookingPaymentPath = `${base}/api/v1/bookings/507f1f77bcf86cd799439011/pay`;
     assert.equal((await fetch(bookingPaymentPath, { method: "POST" })).status, 401);
     assert.equal((await fetch(`${base}/api/v1/wallet/topup`, { method: "POST" })).status, 401);
@@ -471,6 +475,9 @@ test("notification model validates Sahulat booking event types", async () => {
     assert.equal(notification.readAt, null);
 
     notification.type = "wallet_topup";
+    await notification.validate();
+
+    notification.type = "chat_message";
     await notification.validate();
 
     notification.type = "appointment_requested";

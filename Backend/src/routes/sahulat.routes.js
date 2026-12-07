@@ -49,6 +49,11 @@ import {
     listServiceReviews
 } from "../controllers/sahulat-reviews.controller.js";
 import { getPublicBookingTracking } from "../controllers/sahulat-tracking.controller.js";
+import {
+    createBookingMessage,
+    getBookingMessages,
+    markBookingMessagesRead
+} from "../controllers/sahulat-messages.controller.js";
 import { authenticateToken, requireRole } from "../middlewares/auth.middleware.js";
 import upload from "../middlewares/upload.middleware.js";
 
@@ -66,6 +71,14 @@ export const publicTrackingLimiter = rateLimit({
     standardHeaders: "draft-7",
     legacyHeaders: false,
     message: { success: false, message: "Too many tracking requests; try again later" }
+});
+export const bookingMessageLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    limit: 20,
+    keyGenerator: req => String(req.user.id),
+    standardHeaders: "draft-7",
+    legacyHeaders: false,
+    message: { success: false, message: "Too many messages; please wait before sending again" }
 });
 
 router.post("/auth/register", registerUser);
@@ -107,6 +120,20 @@ router.route("/bookings")
     .post(authenticateToken, requireRole("customer"), createBooking);
 router.get("/bookings/admin/all", authenticateToken, requireRole("admin"), listAdminBookings);
 router.get("/bookings/:id/receipt", authenticateToken, requireRole("customer", "provider", "admin"), getBookingReceipt);
+router.get("/bookings/:id/messages", authenticateToken, requireRole("customer", "provider", "admin"), getBookingMessages);
+router.post(
+    "/bookings/:id/messages",
+    authenticateToken,
+    requireRole("customer", "provider", "admin"),
+    bookingMessageLimiter,
+    createBookingMessage
+);
+router.patch(
+    "/bookings/:id/messages/read",
+    authenticateToken,
+    requireRole("customer", "provider", "admin"),
+    markBookingMessagesRead
+);
 router.get("/bookings/:id", authenticateToken, requireRole("customer", "provider", "admin"), getBooking);
 router.patch("/bookings/:id/status", authenticateToken, requireRole("customer", "provider", "admin"), updateBookingStatus);
 router.post("/bookings/:id/review", authenticateToken, requireRole("customer"), createReview);

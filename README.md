@@ -4,8 +4,8 @@ Sahulat is a role-based services marketplace that connects customers with local 
 
 ## Features by role
 
-- **Customer:** browse categories and verified providers, request and cancel eligible bookings, pay from a wallet, view booking history and receipts, and receive notifications.
-- **Provider:** submit verification documents, edit a profile, publish and manage services after verification, and advance assigned bookings through the service lifecycle.
+- **Customer:** browse categories and verified providers, request and cancel eligible bookings, pay from a wallet, view booking history and receipts, chat with the assigned provider, and receive notifications.
+- **Provider:** submit verification documents, edit a profile, publish and manage services after verification, advance assigned bookings through the service lifecycle, and chat with customers.
 - **Administrator:** review provider applications, create categories, credit wallets, inspect bookings with filters, and view platform and category/area statistics.
 - **Interface:** persistent light/dark themes and an English/Urdu toggle for primary navigation and marketplace labels.
 
@@ -127,6 +127,9 @@ All application endpoints are under `/api/v1`. Authentication uses an HTTP-only 
 | `GET` | `/bookings` | Customer, provider, or admin; returns owned bookings except admin |
 | `POST` | `/bookings` | Customer |
 | `GET` | `/bookings/:id` | Booking customer/provider or admin |
+| `GET` | `/bookings/:id/messages` | Booking customer/provider or admin; paginated history |
+| `POST` | `/bookings/:id/messages` | Booking customer/provider; active bookings only, max 500 characters |
+| `PATCH` | `/bookings/:id/messages/read` | Booking customer/provider; mark the other participant's messages read |
 | `GET` | `/bookings/:id/receipt` | Booking customer/provider or admin; paid/refunded bookings |
 | `PATCH` | `/bookings/:id/status` | Customer, provider, or admin; transition and ownership rules apply; providers can complete only on the booking date (Asia/Karachi) |
 | `GET` | `/bookings/admin/all` | Admin; `status`, `provider`, `category`, `area`, `q`, `from`, `to`, `page`, `limit` |
@@ -150,6 +153,7 @@ Socket.IO authenticates with `auth: { token }` (or the existing authenticated se
 | --- | --- | --- |
 | `booking:new` | Provider | Short summary of a new request |
 | `booking:status` | Booking customer and provider | Booking ID/number, status, payment status, and change time |
+| `chat:message` | Other booking participant | New text message; only sent to the other participant |
 | `notification:new` | Notification recipient | Newly stored notification |
 
 See [architecture.md](./docs/architecture.md) for request flow, rooms, and the lifecycle diagram, or view the [SVG export](./docs/architecture.svg).
@@ -160,6 +164,7 @@ See [architecture.md](./docs/architecture.md) for request flow, rooms, and the l
 - Passwords are hashed with bcrypt. JWTs are verified server-side; HTTP-only cookies and role guards protect private routes. Booking reads and status changes enforce ownership.
 - Provider uploads are size-limited and checked for PDF/JPEG/PNG content before uploading to ImageKit. Keep secrets in environment variables and never commit `.env` files.
 - Booking status history is initialized and appended through Mongoose hooks; direct status/history updates are rejected.
+- Booking messages are restricted to the customer and assigned provider, capped at 500 characters, and rate-limited to 20 sends per minute per user. Admins can read but cannot post; message content is rendered as plain text.
 - Payment, wallet-credit, and simulated wallet top-up requests require an idempotency key. A unique database index prevents duplicate customer/key transactions. Simulated top-ups collect no card or bank details and credit the wallet with a transaction record in a MongoDB transaction. Booking wallet debits, payment creation, and booking payment-status changes run in a MongoDB transaction; refunds also use a transaction. Use a transaction-capable MongoDB deployment.
 
 ## Deployment
